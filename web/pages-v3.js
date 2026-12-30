@@ -84,6 +84,7 @@
   async function pageDevices() {
     const data = await api('/admin/devices');
     state.deviceInstall = {};
+    state.deviceGroups = data.list;
     data.list.forEach((g) => { state.deviceInstall[g.id] = g.install; });
     const rows = data.list.map((g) => `<tr>
       <td style="width:40px"><input type="checkbox" /></td>
@@ -191,4 +192,22 @@
 
   NA_PAGES['admin/users'] = pageUsers;
   NA_PAGES['admin/devices'] = pageDevices;
+
+  /* 6. 设备组的“添加/编辑”点击统一走本文件的弹窗（不依赖旧版本的事件分发） */
+  document.addEventListener('click', function (e) {
+    const el = e.target.closest('[data-act="edit-device-group"],[data-act="add-device-group"]');
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const act = String(el.getAttribute('data-act'));
+    if (act === 'add-device-group') { window.openDeviceGroupModal(null); return; }
+    const id = el.getAttribute('data-id');
+    const hit = (state.deviceGroups || []).find((x) => String(x.id) === String(id));
+    if (hit) { window.openDeviceGroupModal(hit); return; }
+    api('/admin/devices').then((d) => {
+      state.deviceGroups = d.list;
+      const f = (d.list || []).find((x) => String(x.id) === String(id));
+      if (f) window.openDeviceGroupModal(f);
+    }).catch(() => toast('读取设备组失败'));
+  }, true);
 })();
