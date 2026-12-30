@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NyanLike 转发面板</title>
+<link rel="stylesheet" href="/web/style.css" />
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="topbar-left">
+      <span class="menu-icon" id="menuBtn" title="导航菜单">☰</span>
+      <h1 id="siteName">NyanLike 转发面板</h1>
+    </div>
+    <div class="topbar-right" id="topbarRight"></div>
+  </header>
+
+  <aside class="drawer" id="drawer">
+    <div class="drawer-head">
+      <span>导航菜单</span>
+      <span class="drawer-close" id="drawerClose">✕</span>
+    </div>
+    <nav id="menu"></nav>
+  </aside>
+  <div class="mask" id="mask"></div>
+
+  <main class="content" id="view"></main>
+  <div class="toasts" id="toasts"></div>
+  <div class="modal-wrap" id="modalWrap"></div>
+  <div class="loading" id="loading">加载中…</div>
+
+  <script src="/web/app.js"></script>
+</body>
+</html>
