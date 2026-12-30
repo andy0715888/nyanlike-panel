@@ -46,6 +46,25 @@ if ! command -v node >/dev/null 2>&1; then
   fi
 fi
 if ! command -v node >/dev/null 2>&1; then
+  # apt/dnf 装不上（常见于依赖损坏的机器）时，直接用官方预编译包，不碰系统包管理器
+  echo "[+] 改用官方预编译包安装 Node.js（跳过 apt）"
+  case "$(uname -m)" in
+    x86_64|amd64) NODEARCH=linux-x64 ;;
+    aarch64|arm64) NODEARCH=linux-arm64 ;;
+    armv7l) NODEARCH=linux-armv7l ;;
+    *) NODEARCH="" ;;
+  esac
+  if [[ -n "$NODEARCH" ]]; then
+    NODEVER=v20.18.1
+    mkdir -p /opt/nyanlike-agent/node
+    if curl -fsSL "https://npmmirror.com/mirrors/node/$NODEVER/node-$NODEVER-$NODEARCH.tar.gz" -o /tmp/node.tar.gz \
+      || curl -fsSL "https://nodejs.org/dist/$NODEVER/node-$NODEVER-$NODEARCH.tar.gz" -o /tmp/node.tar.gz; then
+      tar -xzf /tmp/node.tar.gz -C /opt/nyanlike-agent/node --strip-components=1 || true
+      export PATH="/opt/nyanlike-agent/node/bin:$PATH"
+    fi
+  fi
+fi
+if ! command -v node >/dev/null 2>&1; then
   echo "Node.js 安装失败，请手动安装 18+ 后重跑"
   exit 1
 fi
