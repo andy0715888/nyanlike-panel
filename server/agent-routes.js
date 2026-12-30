@@ -5,6 +5,8 @@ module.exports = (api) => {
 
   /* 账号路由也在这里挂上，避免改动主文件 */
   require('./auth-routes')(api);
+  /* 节点监控路由（设备指标 + /monitor 页面数据） */
+  require('./monitor-routes')(api);
 
   const clientIp = (ctx) => (ctx.req.headers['x-real-ip'] || ctx.req.socket.remoteAddress || '').replace('::ffff:', '');
 
@@ -96,8 +98,64 @@ module.exports = (api) => {
   on('POST', '/api/v1/agent/heartbeat', (ctx) => {
     const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(String(ctx.body.token || ''));
     if (!g) return fail(ctx.res, 'token 无效', 401);
-    const d = db.prepare('SELECT * FROM devices WHERE group_id = ? AND ip = ?').get(g.id, clientIp(ctx));
-    if (d) db.prepare('UPDATE devices SET last_seen = ? WHERE id = ?').run(now(), d.id);
+    const ip = clientIp(ctx);
+    let d = db.prepare('SELECT * FROM devices WHERE group_id = ? AND ip = ?').get(g.id, ip);
+    if (!d && ip) {
+      const info = db.prepare('INSERT INTO devices(group_id,ip,name,last_seen) VALUES(?,?,?,?)')
+        .run(g.id, ip, ip, now());
+      d = db.prepare('SELECT * FROM devices WHERE id = ?').get(info.lastInsertRowid);
+    }
+    if (!d) return ok(ctx.res, {});
+
+    const t = now();
+    const m = ctx.body.metrics || {};
+    const num = (v) => {
+      if (v === undefined || v === null || v === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    const sets = ['last_seen = ?'];
+    const vals = [t];
+    const set = (col, v) => { if (v !== null && v !== undefined) { sets.push(`${col} = ?`); vals.push(v); } };
+
+    const cpu = num(m.cpu), mem = num(m.mem), disk = num(m.disk), uptime = num(m.uptime);
+    set('cpu', cpu === null ? null : Math.max(0, Math.min(100, cpu)));
+    set('mem', mem === null ? null : Math.max(0, Math.min(100, mem)));
+    set('disk', disk === null ? null : Math.max(0, Math.min(100, disk)));
+    set('uptime', uptime === null ? null : Math.max(0, Math.round(uptime)));
+    if (m.ip4) { set('ip4', String(m.ip4).slice(0, 64)); if (!d.ip) set('ip', String(m.ip4).slice(0, 64)); }
+    if (m.ip6) set('ip6', String(m.ip6).slice(0, 64));
+    if (m.region4 && /^[A-Za-z]{2}$/.test(String(m.region4))) set('region4', String(m.region4).toUpperCase());
+    if (m.region6 && /^[A-Za-z]{2}$/.test(String(m.region6))) set('region6', String(m.region6).toUpperCase());
+    if (m.version) set('version', String(m.version).slice(0, 40));
+    if (m.os) set('os', String(m.os).slice(0, 20));
+
+    /* 网卡累计字节 → 实时速率 + 累计流量（计数器回退视为重启重新起算） */
+    const prevT = Number(d.last_metrics || 0);
+    const dt = prevT > 0 && t > prevT ? (t - prevT) / 1000 : 0;
+    const nu = num(m.net_up), nd = num(m.net_down);
+    let touchedNet = false;
+    if (nu !== null) {
+      const prev = Number(d.net_up || 0);
+      const inc = prevT > 0 ? (nu >= prev ? nu - prev : nu) : 0;
+      set('traffic_up', Number(d.traffic_up || 0) + inc);
+      set('net_up', nu);
+      set('last_net_up', nu);
+      set('speed_up', dt > 0 ? Math.min(100000, (inc * 8) / dt / 1e6) : 0);
+      touchedNet = true;
+    }
+    if (nd !== null) {
+      const prev = Number(d.net_down || 0);
+      const inc = prevT > 0 ? (nd >= prev ? nd - prev : nd) : 0;
+      set('traffic_down', Number(d.traffic_down || 0) + inc);
+      set('net_down', nd);
+      set('last_net_down', nd);
+      set('speed_down', dt > 0 ? Math.min(100000, (inc * 8) / dt / 1e6) : 0);
+      touchedNet = true;
+    }
+    if (touchedNet) set('last_metrics', t);
+
+    db.prepare(`UPDATE devices SET ${sets.join(', ')} WHERE id = ?`).run(...vals, d.id);
     ok(ctx.res, {});
   });
 };
