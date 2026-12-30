@@ -12,6 +12,13 @@ module.exports = (api) => {
     return token;
   }
 
+  /* 用户信息（含当前规则数，供主页/个人中心展示） */
+  function userInfoWithCount(u) {
+    const pub = publicUser(u);
+    pub.rule_count = db.prepare('SELECT COUNT(*) c FROM rules WHERE user_id = ?').get(u.id).c;
+    return pub;
+  }
+
   /* 游客可读的站点信息（不含后台私密项） */
   on('GET', '/api/v1/guest/site_info', (ctx) => {
     const all = siteAll();
@@ -32,7 +39,7 @@ module.exports = (api) => {
     if (!u || u.password !== hashPw(pw)) return fail(ctx.res, '用户名或密码错误', 401);
     db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now(), u.id);
     u.last_login_at = now();
-    ok(ctx.res, { token: newSession(u.id), user: publicUser(u) });
+    ok(ctx.res, { token: newSession(u.id), user: userInfoWithCount(u) });
   });
 
   on('POST', '/api/v1/auth/logout', (ctx) => {
@@ -80,7 +87,7 @@ module.exports = (api) => {
 
   on('GET', '/api/v1/user/info', (ctx) => {
     if (!ctx.user) return fail(ctx.res, '请先登录', 401);
-    ok(ctx.res, publicUser(ctx.user));
+    ok(ctx.res, userInfoWithCount(ctx.user));
   });
 
   on('POST', '/api/v1/user/password', (ctx) => {
