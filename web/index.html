@@ -4,35 +4,38 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>NyanLike 转发面板</title>
-<link rel="stylesheet" href="/web/style.css" />
+<link rel="stylesheet" href="/web/style.css?v=20261230b" />
 </head>
 <body>
-  <header class="topbar" id="topbar">
-    <div class="topbar-left">
-      <span class="menu-icon" id="menuBtn" title="导航菜单">☰</span>
-      <h1 id="siteName">NyanLike 转发面板</h1>
+  <aside class="sider" id="drawer">
+    <div class="sider-logo">
+      <span class="logo-dot"></span>
+      <span class="logo-text" id="siderName">NyanLike</span>
+      <span class="drawer-close" id="drawerClose" style="display:none"></span>
     </div>
-    <div class="topbar-right" id="topbarRight"></div>
-  </header>
-
-  <aside class="drawer" id="drawer">
-    <div class="drawer-head">
-      <span>导航菜单</span>
-      <span class="drawer-close" id="drawerClose">✕</span>
-    </div>
-    <nav id="menu"></nav>
+    <div class="sider-scroll"><nav id="menu"></nav></div>
   </aside>
   <div class="mask" id="mask"></div>
 
-  <main class="content" id="view"></main>
+  <div class="main">
+    <header class="topbar" id="topbar">
+      <div class="topbar-left">
+        <span class="menu-icon" id="menuBtn" title="导航菜单">☰</span>
+        <h1 id="siteName">NyanLike 转发面板</h1>
+      </div>
+      <div class="topbar-right" id="topbarRight"></div>
+    </header>
+    <main class="content" id="view"></main>
+  </div>
+
   <div class="toasts" id="toasts"></div>
   <div class="modal-wrap" id="modalWrap"></div>
   <div class="loading" id="loading">加载中…</div>
 
-  <script src="/web/app.js"></script>
-  <script src="/web/app2.js"></script>
-  <script src="/web/admin.js"></script>
-  <script src="/web/admin2.js"></script>
-  <script src="/web/ui-fix.js"></script>
+  <script src="/web/app.js?v=20261230b"></script>
+  <script src="/web/app2.js?v=20261230b"></script>
+  <script src="/web/admin.js?v=20261230b"></script>
+  <script src="/web/admin2.js?v=20261230b"></script>
+  <script src="/web/ui-fix.js?v=20261230b"></script>
 </body>
 </html>
