@@ -3,7 +3,7 @@
 const http = require('node:http');
 
 module.exports = (api) => {
-  const { db, on, ok, fail, now } = api;
+  const { db, on, ok, fail, now, rnd } = api;
 
   /* 设备表补充监控字段（旧库自动升级） */
   const cols = new Set(db.prepare('PRAGMA table_info(devices)').all().map((c) => c.name));
@@ -17,6 +17,16 @@ module.exports = (api) => {
   };
   for (const [c, def] of Object.entries(need)) {
     if (!cols.has(c)) db.exec(`ALTER TABLE devices ADD COLUMN ${c} ${def}`);
+  }
+
+  /* 设备组补充字段（旧库自动升级；新库由 server.js 建表后同样补齐） */
+  const gcols = new Set(db.prepare('PRAGMA table_info(device_groups)').all().map((c) => c.name));
+  const gneed = {
+    user_groups: "TEXT DEFAULT ''", connect_addr: "TEXT DEFAULT ''", restrict_out: "TEXT DEFAULT ''",
+    direct_policy: "TEXT DEFAULT 'optional'", udp_smart: 'INTEGER DEFAULT 1', hide_probe: "TEXT DEFAULT 'none'",
+  };
+  for (const [c, def] of Object.entries(gneed)) {
+    if (!gcols.has(c)) db.exec(`ALTER TABLE device_groups ADD COLUMN ${c} ${def}`);
   }
 
   const ONLINE_MS = 90 * 1000;
@@ -94,6 +104,29 @@ module.exports = (api) => {
   on('GET', '/api/v1/admin/monitor', (ctx) => {
     if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
     monitor(ctx);
+  });
+
+  /* 设备组的完整字段（nyaa 同款编辑弹窗使用） */
+  const devGroupBody = (b) => [
+    String(b.name || '新节点'), String(b.role || 'in'), String(b.port_range || ''),
+    Number(b.multiplier || 1), String(b.note || ''), Number(b.sort || 0),
+    String(b.user_groups || ''), String(b.connect_addr || ''), String(b.restrict_out || ''),
+    String(b.direct_policy || 'optional'), b.udp_smart === false || b.udp_smart === 0 ? 0 : 1,
+    String(b.hide_probe || 'none'),
+  ];
+  on('POST', '/api/v1/admin/devices/groups/create', (ctx) => {
+    if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
+    const info = db.prepare(`INSERT INTO device_groups(name,role,port_range,multiplier,note,sort,
+      user_groups,connect_addr,restrict_out,direct_policy,udp_smart,hide_probe,token)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...devGroupBody(ctx.body), rnd(16));
+    ok(ctx.res, { id: Number(info.lastInsertRowid) });
+  });
+  on('PUT', '/api/v1/admin/devices/groups/:id/form', (ctx) => {
+    if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
+    db.prepare(`UPDATE device_groups SET name=?,role=?,port_range=?,multiplier=?,note=?,sort=?,
+      user_groups=?,connect_addr=?,restrict_out=?,direct_policy=?,udp_smart=?,hide_probe=?
+      WHERE id=?`).run(...devGroupBody(ctx.body), Number(ctx.params.id));
+    ok(ctx.res, {});
   });
 
   api.monitorBuild = build;

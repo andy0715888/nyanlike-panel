@@ -59,6 +59,7 @@ if [[ -d "$ROOT/server/data" ]]; then
 fi
 rm -rf "$ROOT/server" "$ROOT/web" "$ROOT/agent"
 cp -r "$SRC/server" "$SRC/web" "$SRC/agent" "$ROOT/"
+cp "$SRC/web/tz2.html" "$ROOT/tz2.html" 2>/dev/null || true
 cp "$SRC/deploy.sh" "$ROOT/deploy.sh" 2>/dev/null || true
 cp "$SRC/README.md" "$ROOT/README.md" 2>/dev/null || true
 if [[ -d "$TMP/db-backup" ]]; then
