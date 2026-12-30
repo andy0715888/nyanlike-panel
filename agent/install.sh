@@ -14,22 +14,57 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$SERVER" || -z "$TOKEN" ]]; then
-  echo "用法: bash install.sh --server http://面板地址 --token 设备组密钥"
+  echo "用法: bash install.sh --server http://面板地址:8080 --token 设备组密钥"
   exit 1
 fi
 SERVER="${SERVER%/}"
 
-if ! command -v node >/dev/null 2>&1; then
-  echo "未找到 node，请先安装 Node.js 18+（Debian/Ubuntu: curl -fsSL https://deb.nodesource.com/setup_18.x | bash - && apt install -y nodejs）"
-  exit 1
-fi
 if [[ "$(id -u)" != "0" ]]; then
   echo "请用 root 执行（需要下发 iptables 规则）"
   exit 1
 fi
 
+# ---------- 依赖：curl / node ----------
+if ! command -v curl >/dev/null 2>&1; then
+  echo "[+] 安装 curl"
+  if command -v apt-get >/dev/null 2>&1; then apt-get update -y >/dev/null 2>&1 || true; apt-get install -y curl ca-certificates >/dev/null 2>&1 || true; fi
+  if command -v dnf >/dev/null 2>&1; then dnf install -y curl >/dev/null 2>&1 || true; fi
+  if command -v yum >/dev/null 2>&1; then yum install -y curl >/dev/null 2>&1 || true; fi
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "[+] 未检测到 Node.js，自动安装 20.x"
+  if command -v apt-get >/dev/null 2>&1; then
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
+    apt-get install -y nodejs >/dev/null 2>&1 || true
+  elif command -v dnf >/dev/null 2>&1; then
+    curl -fsSL https://rpm.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
+    dnf install -y nodejs >/dev/null 2>&1 || true
+  elif command -v yum >/dev/null 2>&1; then
+    curl -fsSL https://rpm.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
+    yum install -y nodejs >/dev/null 2>&1 || true
+  fi
+fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node.js 安装失败，请手动安装 18+ 后重跑"
+  exit 1
+fi
+
+# iptables 是转发必需组件
+if ! command -v iptables >/dev/null 2>&1; then
+  echo "[+] 安装 iptables"
+  if command -v apt-get >/dev/null 2>&1; then apt-get install -y iptables >/dev/null 2>&1 || true; fi
+  if command -v dnf >/dev/null 2>&1; then dnf install -y iptables >/dev/null 2>&1 || true; fi
+  if command -v yum >/dev/null 2>&1; then yum install -y iptables >/dev/null 2>&1 || true; fi
+fi
+
 mkdir -p /opt/nyanlike-agent
 curl -fsSL "$SERVER/agent/agent.js" -o /opt/nyanlike-agent/agent.js
+
+echo "[+] 开放内核转发"
+sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+sed -i '/^#*net.ipv4.ip_forward/d' /etc/sysctl.conf 2>/dev/null || true
+echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf 2>/dev/null || true
 
 cat > /etc/systemd/system/nyanlike-agent.service <<EOF
 [Unit]
@@ -49,7 +84,7 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now nyanlike-agent
+systemctl enable --now nyanlike-agent >/dev/null 2>&1 || systemctl restart nyanlike-agent
 sleep 1
 systemctl --no-pager --full status nyanlike-agent | head -n 20 || true
-echo "对接完成：节点已上线，规则会在 30 秒内自动下发。"
+echo "对接完成：节点会在数秒内上线，规则由面板自动下发。"

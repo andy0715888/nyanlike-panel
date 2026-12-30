@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# NyanLike 转发面板 一键安装（Debian/Ubuntu/CentOS 均可）
-# 用法: bash <(curl -fsSL https://raw.githubusercontent.com/andy0715888/nyanlike-panel/main/deploy.sh)
+# NyanLike 转发面板 一键安装 / 升级（Debian / Ubuntu / CentOS / Rocky 均可）
+# 安装：bash <(curl -fsSL https://raw.githubusercontent.com/andy0715888/nyanlike-panel/main/deploy.sh)
+# 指定端口：PORT=8080 bash deploy.sh   指定目录：ROOT=/opt/nyanlike-panel bash deploy.sh
 set -e
 
 REPO="${REPO:-andy0715888/nyanlike-panel}"
@@ -14,19 +15,25 @@ if [[ "$(id -u)" != "0" ]]; then
   warn "建议用 root 执行（需要写 systemd 服务）；当前非 root 将继续尝试安装"
 fi
 
-info "检查 Node.js"
+# ---------- 依赖 ----------
+if ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then
+  info "安装基础依赖 curl / tar"
+  if command -v apt-get >/dev/null 2>&1; then apt-get update -y >/dev/null 2>&1 || true; apt-get install -y curl tar ca-certificates >/dev/null 2>&1 || true; fi
+  if command -v dnf >/dev/null 2>&1; then dnf install -y curl tar >/dev/null 2>&1 || true; fi
+  if command -v yum >/dev/null 2>&1; then yum install -y curl tar >/dev/null 2>&1 || true; fi
+fi
+
 if ! command -v node >/dev/null 2>&1; then
-  info "未检测到 Node.js，尝试自动安装 20.x"
+  info "未检测到 Node.js，自动安装 20.x"
   if command -v apt-get >/dev/null 2>&1; then
-    apt-get update -y >/dev/null 2>&1 || true
-    apt-get install -y curl ca-certificates >/dev/null 2>&1 || true
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null 2>&1
-    apt-get install -y nodejs >/dev/null 2>&1
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
+    apt-get install -y nodejs >/dev/null 2>&1 || true
   elif command -v dnf >/dev/null 2>&1; then
+    curl -fsSL https://rpm.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
     dnf install -y nodejs >/dev/null 2>&1 || true
   elif command -v yum >/dev/null 2>&1; then
-    curl -fsSL https://rpm.nodesource.com/setup_20.x | bash - >/dev/null 2>&1
-    yum install -y nodejs >/dev/null 2>&1
+    curl -fsSL https://rpm.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
+    yum install -y nodejs >/dev/null 2>&1 || true
   fi
 fi
 if ! command -v node >/dev/null 2>&1; then
@@ -35,17 +42,33 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 info "Node 版本: $(node -v)"
 
+# ---------- 下载源码 ----------
 info "下载面板源码 $REPO"
 TMP=$(mktemp -d)
 curl -fsSL "https://github.com/${REPO}/archive/refs/heads/main.tar.gz" -o "$TMP/panel.tar.gz"
 tar -xzf "$TMP/panel.tar.gz" -C "$TMP"
 SRC=$(find "$TMP" -maxdepth 1 -type d -name '*-main' | head -n1)
+if [[ -z "$SRC" ]]; then warn "源码包解压失败"; exit 1; fi
+
+# ---------- 保留数据库（升级不丢数据） ----------
 mkdir -p "$ROOT"
+if [[ -d "$ROOT/server/data" ]]; then
+  info "备份旧数据库，升级不会丢失用户数据"
+  mkdir -p "$TMP/db-backup"
+  cp -a "$ROOT/server/data/." "$TMP/db-backup/" 2>/dev/null || true
+fi
 rm -rf "$ROOT/server" "$ROOT/web" "$ROOT/agent"
 cp -r "$SRC/server" "$SRC/web" "$SRC/agent" "$ROOT/"
 cp "$SRC/deploy.sh" "$ROOT/deploy.sh" 2>/dev/null || true
 cp "$SRC/README.md" "$ROOT/README.md" 2>/dev/null || true
+if [[ -d "$TMP/db-backup" ]]; then
+  mkdir -p "$ROOT/server/data"
+  cp -a "$TMP/db-backup/." "$ROOT/server/data/" 2>/dev/null || true
+  rm -rf "$TMP/db-backup"
+fi
+rm -rf "$TMP"
 
+# ---------- systemd ----------
 info "写入 systemd 服务"
 cat > /etc/systemd/system/nyanlike-panel.service <<EOF
 [Unit]
@@ -60,6 +83,7 @@ Environment=PORT=$PORT
 ExecStart=$(command -v node) $ROOT/server/server.js
 Restart=always
 RestartSec=3
+LimitNOFILE=65535
 
 [Install]
 WantedBy=multi-user.target
@@ -71,8 +95,9 @@ systemctl restart nyanlike-panel
 sleep 2
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
-info "安装完成"
+info "完成"
 echo "  面板地址: http://${IP:-127.0.0.1}:${PORT}"
 echo "  默认管理员: admin / admin12345  （登录后立刻改密码）"
 echo "  查看日志: journalctl -u nyanlike-panel -f"
 echo "  目录: $ROOT   数据库: $ROOT/server/data/panel.db"
+echo "  重新执行本命令即为升级（会保留数据库）"
