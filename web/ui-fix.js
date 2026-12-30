@@ -1,8 +1,8 @@
 'use strict';
 /* 覆盖 admin2 里的 openUserModal：
    1) 新增用户时密码留空 → 自动生成 12 位强密码（大写+小写+数字+字符）
-   2) 创建成功后弹窗显示账号与密码，一键复制
-   其他字段与原来保持一致，不另做设计。 */
+   2) 创建成功后弹窗显示账号与密码，可一键复制
+   字段与原来保持一致 */
 
 function genPw(len) {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -16,13 +16,15 @@ function genPw(len) {
   while (out.length < n) out.push(pick(all));
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
+    const t = out[i]; out[i] = out[j]; out[j] = t;
   }
   return out.join('');
 }
 
 window.openUserModal = function (u) {
   const groups = state.adminGroups || [];
+  const defGroup = groups.some((g) => g.id === 2) ? 2 : (groups[0] ? groups[0].id : 2);
+  const curGroup = u ? u.group_id : defGroup;
   openModal({
     title: u ? `编辑用户 ${u.username}` : '添加用户',
     body: `
@@ -35,7 +37,7 @@ window.openUserModal = function (u) {
         <div class="field"><label>用户组</label>
           <select class="input" name="group_id">
             ${(u && !groups.some((g) => g.id === u.group_id) ? `<option value="${u.group_id}" selected>未分组（#${u.group_id}）</option>` : '')}
-            ${groups.map((g) => `<option value="${g.id}" ${u && u.group_id === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
+            ${groups.map((g) => `<option value="${g.id}" ${curGroup === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
           </select>
         </div>
         <div class="field"><label>最大规则数</label><input class="input" name="max_rules" type="number" value="${u ? u.max_rules : 3}" /></div>
@@ -74,18 +76,19 @@ window.openUserModal = function (u) {
         await api('/admin/users/' + u.id, { method: 'PUT', body });
         toast('用户已更新');
         render();
-      } else {
-        await api('/admin/users', { method: 'POST', body });
-        render();
-        openModal({
-          title: '用户已创建，请把密码发给客户',
-          body: `<div class="field"><label>用户名</label><div class="code-box">${esc(name)}</div></div>
-            <div class="field"><label>密码（12 位强密码，仅此一次展示）</label><div class="code-box">${esc(pw)}</div></div>
-            <div class="btn-row"><button class="btn btn-sm" data-act="copy-text" data-id="${esc(name + ' / ' + pw)}">复制账号和密码</button></div>`,
-          okText: '知道了',
-          onOk: async () => { render(); },
-        });
+        return true;
       }
+      await api('/admin/users', { method: 'POST', body });
+      render();
+      openModal({
+        title: '用户已创建，请把密码发给客户',
+        body: `<div class="field"><label>用户名</label><div class="code-box">${esc(name)}</div></div>
+          <div class="field"><label>密码（12 位强密码，仅此一次展示）</label><div class="code-box">${esc(pw)}</div></div>
+          <div class="btn-row"><button class="btn btn-sm" data-act="copy-text" data-id="${esc(name + ' / ' + pw)}">复制账号和密码</button></div>`,
+        okText: '知道了',
+        onOk: async () => { render(); },
+      });
+      return false;
     },
   });
 };
