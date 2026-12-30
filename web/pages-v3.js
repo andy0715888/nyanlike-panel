@@ -10,8 +10,8 @@
 .dev-addr{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .form-tip{color:#8f959e;font-size:12px;margin-top:4px}
 .mb0{margin-bottom:0}
-.name-line{display:flex;align-items:center;justify-content:flex-start;gap:14px;margin-bottom:6px}
-.name-line label{margin:0}
+.name-line{display:flex;align-items:center;justify-content:flex-start;gap:0;margin-bottom:6px}
+.name-line label{margin:0;min-width:88px}
 .w-rule{width:min(480px,100%)!important}
 .tls-hint{color:#1677ff;font-size:13px;cursor:default}
 .sel{position:relative}
@@ -26,12 +26,14 @@
 .sel-item.on{background:#eef4ff}
 .bd{display:inline-block;padding:0 6px;height:20px;line-height:19px;border-radius:4px;font-size:12px;background:#e8f8ee;color:#1a7f37;border:1px solid #bfe9cd}
 .bd.red{background:#ffece8;color:#d4380d;border-color:#ffcfc4}
-.adv{border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;margin-top:14px}
-.adv-h{display:flex;align-items:center;gap:6px;padding:11px 14px;background:#fafafa;font-weight:600;font-size:14px;cursor:pointer;user-select:none}
-.adv-chev{display:inline-block;transition:transform .15s;color:#8f959e}
+.adv{border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;margin-top:18px}
+.adv-h{display:flex;align-items:center;gap:8px;padding:13px 16px;background:#fafbfc;font-weight:600;font-size:15px;color:#1f2329;cursor:pointer;user-select:none}
+.adv:not(.closed) .adv-h{border-bottom:1px solid #eceef1}
+.adv-chev{display:inline-block;width:12px;text-align:center;font-size:12px;color:#4e5969;transition:transform .15s}
 .adv.closed .adv-chev{transform:rotate(-90deg)}
 .adv.closed .adv-b{display:none}
-.adv-b{padding:12px 14px 2px}
+.adv-b{padding:16px 16px 6px}
+.adv-b .field:last-child{margin-bottom:10px}
 .q{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;border:1px solid #c9cdd4;color:#8f959e;font-size:10px;margin-left:3px;cursor:help}
 .ipt{display:flex;align-items:stretch}
 .ipt .input{border-radius:6px 0 0 6px;border-right:0;flex:1}
@@ -280,9 +282,13 @@
         <div class="field"><label>目标地址</label>
           <textarea class="input" name="targets" rows="6" placeholder="一行一个，空行会被忽略，格式如下：&#10;&#10;1.2.3.4:5678&#10;[2001::]:80&#10;example.com:443">${esc(tgt.join('\n'))}</textarea>
         </div>
-        <div class="adv">
+        <div class="adv closed">
           <div class="adv-h" data-adv><span class="adv-chev">⌄</span>高级选项</div>
           <div class="adv-b">
+            <input type="hidden" name="protocol" value="${esc(r.protocol || 'tcp')}" />
+            <input type="hidden" name="out_group_id" value="${Number(r.out_group_id || 0)}" />
+            <input type="hidden" name="tag" value="${esc(r.tag || '')}" />
+            <input type="hidden" name="note" value="${esc(r.note || '')}" />
             <div class="field"><label>负载均衡策略</label>
               <select class="input" name="lb">${toOpts(LB_OPTS, r.lb || 'random')}</select>
             </div>
@@ -301,17 +307,6 @@
             <div class="field"><label>连接数限制 <span class="q" title="同时建立的连接数上限，0 表示不限制">?</span></label>
               <input class="input" name="conn_limit" type="number" min="0" value="${r.conn_limit || 0}" />
             </div>
-            <div class="field"><label>协议</label>
-              <select class="input" name="protocol">${toOpts([['tcp', 'TCP'], ['udp', 'UDP'], ['both', 'TCP + UDP']], r.protocol || 'tcp')}</select>
-            </div>
-            <div class="field"><label>出口节点（A → B 隧道，可空）</label>
-              <select class="input" name="out_group_id">
-                <option value="0" ${!r.out_group_id ? 'selected' : ''}>不使用（入口直出目标）</option>
-                ${outs.map((g) => `<option value="${g.id}" ${Number(r.out_group_id) === Number(g.id) ? 'selected' : ''}>${esc(g.name)}（倍率 ${g.multiplier}）</option>`).join('')}
-              </select>
-            </div>
-            <div class="field"><label>分组标签</label><input class="input" name="tag" value="${esc(r.tag || '')}" placeholder="例如 直播 / 视频" /></div>
-            <div class="field"><label>备注</label><input class="input" name="note" value="${esc(r.note || '')}" /></div>
           </div>
         </div>`,
       onOk: async (form) => {
