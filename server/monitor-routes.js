@@ -3,7 +3,7 @@
 const http = require('node:http');
 
 module.exports = (api) => {
-  const { db, on, ok, fail, now, rnd } = api;
+  const { db, on, ok, fail, now, rnd, siteGet } = api;
 
   /* 设备表补充监控字段（旧库自动升级） */
   const cols = new Set(db.prepare('PRAGMA table_info(devices)').all().map((c) => c.name));
@@ -27,6 +27,16 @@ module.exports = (api) => {
   };
   for (const [c, def] of Object.entries(gneed)) {
     if (!gcols.has(c)) db.exec(`ALTER TABLE device_groups ADD COLUMN ${c} ${def}`);
+  }
+
+  /* 规则表补充字段（nyaa 添加规则弹窗里的高级选项） */
+  const rcols = new Set(db.prepare('PRAGMA table_info(rules)').all().map((c) => c.name));
+  const rneed = {
+    lb: "TEXT DEFAULT 'random'", accept_proxy: 'INTEGER DEFAULT 0', send_proxy: 'INTEGER DEFAULT 0',
+    ip_limit: 'INTEGER DEFAULT 0', conn_limit: 'INTEGER DEFAULT 0', targets: "TEXT DEFAULT ''",
+  };
+  for (const [c, def] of Object.entries(rneed)) {
+    if (!rcols.has(c)) db.exec(`ALTER TABLE rules ADD COLUMN ${c} ${def}`);
   }
 
   const ONLINE_MS = 90 * 1000;
@@ -126,6 +136,46 @@ module.exports = (api) => {
     db.prepare(`UPDATE device_groups SET name=?,role=?,port_range=?,multiplier=?,note=?,sort=?,
       user_groups=?,connect_addr=?,restrict_out=?,direct_policy=?,udp_smart=?,hide_probe=?
       WHERE id=?`).run(...devGroupBody(ctx.body), Number(ctx.params.id));
+    ok(ctx.res, {});
+  });
+
+  /* 「添加规则」弹窗用：可选入口设备组（带倍率与设备数，用于「无设备」标记） */
+  on('GET', '/api/v1/user/rules/entry-groups', (ctx) => {
+    if (!ctx.user) return fail(ctx.res, '请先登录', 401);
+    const allowOut = typeof siteGet === 'function' ? siteGet('allow_user_out', true) : true;
+    const gs = db.prepare('SELECT * FROM device_groups ORDER BY sort, id').all()
+      .filter((g) => g.role === 'in' || g.role === 'in_direct' || (g.role === 'out' && allowOut));
+    const list = gs.map((g) => ({
+      id: g.id, name: g.name, role: g.role, port_range: g.port_range, multiplier: g.multiplier,
+      devices: db.prepare('SELECT COUNT(*) c FROM devices WHERE group_id = ?').get(g.id).c || 0,
+      online: db.prepare('SELECT COUNT(*) c FROM devices WHERE group_id = ? AND last_seen > ?')
+        .get(g.id, now() - ONLINE_MS).c || 0,
+    }));
+    ok(ctx.res, { list });
+  });
+
+  /* 读取单条规则的高级选项（编辑弹窗回填用） */
+  on('GET', '/api/v1/user/rules/:id/ext', (ctx) => {
+    if (!ctx.user) return fail(ctx.res, '请先登录', 401);
+    const r = db.prepare('SELECT targets,lb,accept_proxy,send_proxy,ip_limit,conn_limit FROM rules WHERE id = ? AND user_id = ?')
+      .get(Number(ctx.params.id), ctx.user.id);
+    if (!r) return fail(ctx.res, '规则不存在', 404);
+    ok(ctx.res, r);
+  });
+
+  /* 规则高级选项：负载均衡策略 / Proxy Protocol / IP 与连接数限制 / 多目标地址 */
+  on('PUT', '/api/v1/user/rules/:id/ext', (ctx) => {
+    if (!ctx.user) return fail(ctx.res, '请先登录', 401);
+    const r = db.prepare('SELECT * FROM rules WHERE id = ? AND user_id = ?').get(Number(ctx.params.id), ctx.user.id);
+    if (!r) return fail(ctx.res, '规则不存在', 404);
+    const b = ctx.body || {};
+    const pick = (v, d) => (v === undefined ? d : v);
+    db.prepare('UPDATE rules SET targets=?, lb=?, accept_proxy=?, send_proxy=?, ip_limit=?, conn_limit=? WHERE id=?')
+      .run(String(pick(b.targets, r.targets || '')), String(pick(b.lb, r.lb || 'random')),
+        Number(pick(b.accept_proxy, r.accept_proxy || 0)) ? 1 : 0,
+        Number(pick(b.send_proxy, r.send_proxy || 0)) ? 1 : 0,
+        Math.max(0, Number(pick(b.ip_limit, r.ip_limit || 0)) || 0),
+        Math.max(0, Number(pick(b.conn_limit, r.conn_limit || 0)) || 0), r.id);
     ok(ctx.res, {});
   });
 
