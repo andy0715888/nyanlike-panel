@@ -1,6 +1,6 @@
 'use strict';
 /* ============================================================
-   NyanLike 转发面板 - 后端（零依赖：Node 18+ 内置 http + node:sqlite）
+   NyanLike 转发面板 - 后端主程序（零依赖：Node 18+ 内置 http + node:sqlite）
    启动：node server/server.js   -> http://127.0.0.1:8080
    ============================================================ */
 
@@ -105,12 +105,9 @@ ensureColumn('rules', 'relay_port', 'INTEGER DEFAULT 0');
 /* ---------------- helpers ---------------- */
 const now = () => Date.now();
 const fmtGB = (b) => `${(Number(b || 0) / GB).toFixed(2)} GiB`;
-const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
-const hashPw = (pw) =>
-  crypto.scryptSync(String(pw), 'nyanlike-salt', 32).toString('hex');
+const hashPw = (pw) => crypto.scryptSync(String(pw), 'nyanlike-salt', 32).toString('hex');
 const rnd = (n = 16) => crypto.randomBytes(n).toString('hex');
-const genCode = () =>
-  'NY' + crypto.randomBytes(6).toString('hex').toUpperCase();
+const genCode = () => 'NY' + crypto.randomBytes(6).toString('hex').toUpperCase();
 
 function siteAll() {
   const rows = db.prepare('SELECT key, value FROM site').all();
@@ -133,13 +130,13 @@ function siteSet(k, v) {
 /* 计费流量换算：raw = 上行+下行 的原始字节；按站点模式和节点倍率折算 */
 function trafficFactor(mult) {
   const mode = siteGet('traffic_mode', 'half');
-  const f = mode === 'both' ? 1 : mode === 'one_way' ? 0.5 : 0.5;
+  const f = mode === 'both' ? 1 : 0.5;
   return f * (Number(mult) || 1);
 }
 
-/* 出口设备 IP：优先取最近 60s 在线的设备，其次取最近上报过的设备 */
+/* 出口设备 IP：取该组设备中最近上报的那台 */
 function outDeviceIp(groupId) {
-  const d = db.prepare('SELECT ip, last_seen FROM devices WHERE group_id = ? ORDER BY last_seen DESC LIMIT 1').get(groupId);
+  const d = db.prepare('SELECT ip FROM devices WHERE group_id = ? ORDER BY last_seen DESC LIMIT 1').get(groupId);
   return d ? d.ip : '';
 }
 
@@ -186,7 +183,7 @@ function seed() {
       VALUES(?,?,?,?,?,?,?)`);
     ins.run('🔥香港共享入口', 'in', '10000-60000', 2, '入口节点，可选直出', 1, rnd(12));
     ins.run('⭐香港定制①入口', 'in', '10000-60000', 2, '入口节点，可选直出', 2, rnd(12));
-    ins.run('💎香港出口①', 'out', '10000-60000', 0, '出口节点，用于中转', 3, rnd(12));
+    ins.run('💎香港出口①', 'out', '10000-60000', 1, '出口节点，用于中转', 3, rnd(12));
   }
 }
 seed();
@@ -212,9 +209,7 @@ const MIME = {
 function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname);
   if (rel === '/' || rel === '') rel = '/web/index.html';
-  let base = ROOT;
-  if (rel.startsWith('/agent/')) base = path.join(ROOT);
-  const file = path.join(base, rel.replace(/^\/+/, ''));
+  const file = path.join(ROOT, rel.replace(/^\/+/, ''));
   if (!file.startsWith(ROOT)) return fail(res, 'forbidden', 403);
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return fail(res, 'not found', 404);
@@ -291,7 +286,7 @@ function allocatePort(group, excludeId) {
 }
 
 function applyPackage(u, pkg) {
-  // 叠加套餐：流量、时长、用户组、规则数
+  // 叠加套餐：流量、时长、用户组、规则数、限速
   const base = Math.max(u.expired_at || 0, now());
   let expired = base;
   if (pkg.days > 0) expired = base + pkg.days * DAY;
@@ -304,99 +299,70 @@ function applyPackage(u, pkg) {
   db.prepare('UPDATE rules SET status = ? WHERE user_id = ? AND status = ?').run('active', u.id, 'expired');
 }
 
-/* ---------------- routes ---------------- */
+/* ---------------- 路由注册表 ---------------- */
 const routes = [];
 const on = (method, pattern, fn, opt = {}) => routes.push({ method, pattern, fn, opt });
 
-/* --- guest --- */
-on('GET', '/api/v1/guest/site_info', (ctx) => {
-  const s = siteAll();
-  ok(ctx.res, {
-    name: s.name, notice: s.notice, allow_register: s.allow_register !== false,
-    invite_only: !!s.invite_only, min_recharge: Number(s.min_recharge || 1),
-    version: s.version || VERSION, allow_lg: s.allow_lg !== false,
-    allow_user_out: s.allow_user_out !== false, traffic_mode: s.traffic_mode || 'half',
-  });
-});
-on('POST', '/api/v1/auth/login', (ctx) => {
-  const { username, password } = ctx.body;
-  if (!username || !password) return fail(ctx.res, '用户名或密码不能为空');
-  const u = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username).trim());
-  if (!u || u.password !== hashPw(password)) return fail(ctx.res, '用户名或密码错误', 401);
-  if (userExpired(u)) return fail(ctx.res, '账号已过期，请续费', 403);
-  const token = rnd(24);
-  db.prepare('INSERT INTO sessions(token,user_id,created_at,expires_at) VALUES(?,?,?,?)')
-    .run(token, u.id, now(), now() + SESSION_TTL);
-  db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now(), u.id);
-  ok(ctx.res, { token, user: publicUser(u) });
-});
-on('POST', '/api/v1/auth/register', (ctx) => {
-  const s = siteAll();
-  if (s.allow_register === false) return fail(ctx.res, '站点已关闭注册');
-  const { username, password, invite } = ctx.body;
-  const name = String(username || '').trim();
-  if (name.length < 3 || name.length > 20) return fail(ctx.res, '用户名需 3-20 个字符');
-  if (!password || String(password).length < 6) return fail(ctx.res, '密码至少 6 位');
-  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) return fail(ctx.res, '用户名已存在');
-  const g = db.prepare('SELECT * FROM groups WHERE id = 2').get() || { id: 1, max_rules: 3 };
-  const inviter = invite ? db.prepare('SELECT * FROM users WHERE invite_code = ?').get(String(invite).trim()) : null;
-  if (s.invite_only && !inviter) return fail(ctx.res, '本站仅限邀请注册');
-  const info = db.prepare(`INSERT INTO users(username,password,role,group_id,expired_at,traffic_total,traffic_used,max_rules,balance,invite_code,invited_by,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(name, hashPw(password), 'user', g.id, 0, 0, 0, g.max_rules || 3, 0, rnd(6), inviter ? inviter.id : 0, now());
-  if (inviter) {
-    db.prepare('INSERT INTO invites(inviter_id,invitee_id,reward,created_at) VALUES(?,?,?,?)')
-      .run(inviter.id, info.lastInsertRowid, 0, now());
+/* 把内部能力交给拆出去的管理端/节点端路由模块 */
+const api = {
+  db, on, ok, fail, siteGet, siteSet, siteAll, publicUser, now, rnd,
+  hashPw, fmtGB, trafficFactor, outDeviceIp, ruleSpeed, allocatePort, GB, DAY,
+  PORT, VERSION, genCode, ruleCount, userExpired, trafficExceeded,
+};
+
+require('./admin-routes')(api);
+require('./agent-routes')(api);
+
+/* ---------------- dispatcher ---------------- */
+function matchRoute(r, method, pathname) {
+  if (r.method !== method) return null;
+  const pp = r.pattern.split('/');
+  const ap = pathname.split('/');
+  if (pp.length !== ap.length) return null;
+  const params = {};
+  for (let i = 0; i < pp.length; i++) {
+    if (pp[i].startsWith(':')) params[pp[i].slice(1)] = decodeURIComponent(ap[i]);
+    else if (pp[i] !== ap[i]) return null;
   }
-  ok(ctx.res, { id: info.lastInsertRowid });
+  return params;
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const pathname = url.pathname;
+  if (pathname.startsWith('/api/')) {
+    const method = req.method === 'HEAD' ? 'GET' : req.method;
+    let params = null, route = null;
+    for (const r of routes) {
+      const p = matchRoute(r, method, pathname);
+      if (p) { route = r; params = p; break; }
+    }
+    if (!route) return fail(res, '接口不存在', 404);
+    let body = {};
+    if (method === 'POST' || method === 'PUT' || method === 'DELETE') body = await readBody(req);
+    const ctx = {
+      req, res, params, body,
+      query: Object.fromEntries(url.searchParams.entries()),
+      user: currentUser(req),
+    };
+    try {
+      const ret = route.fn(ctx);
+      if (ret && typeof ret.then === 'function') await ret;
+    } catch (e) {
+      console.error('[api]', pathname, e);
+      if (!res.headersSent) fail(res, '服务器内部错误: ' + e.message, 500);
+    }
+    return;
+  }
+  serveStatic(req, res, pathname);
 });
 
-/* --- user --- */
-on('GET', '/api/v1/user/info', (ctx) => {
-  const u = ctx.user;
-  const used = db.prepare('SELECT SUM(bytes) s FROM stat_day WHERE user_id = ?').get(u.id).s || u.traffic_used;
-  ok(ctx.res, Object.assign(publicUser(u), {
-    rule_count: ruleCount(u.id), server_time: now(), used_today: used,
-  }));
-});
-on('POST', '/api/v1/user/password', (ctx) => {
-  const { old_password, new_password } = ctx.body;
-  if (ctx.user.password !== hashPw(old_password)) return fail(ctx.res, '原密码错误');
-  if (!new_password || String(new_password).length < 6) return fail(ctx.res, '新密码至少 6 位');
-  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPw(new_password), ctx.user.id);
-  ok(ctx.res, {});
-});
-on('GET', '/api/v1/user/rules', (ctx) => {
-  const u = ctx.user;
-  const rows = db.prepare('SELECT * FROM rules WHERE user_id = ? ORDER BY sort ASC, id DESC').all(u.id);
-  const groups = db.prepare('SELECT * FROM device_groups ORDER BY sort ASC, id ASC').all();
-  const gmap = {};
-  rows.forEach((r) => { gmap[r.id] = r; });
-  const devCount = {};
-  for (const g of groups) {
-    devCount[g.id] = db.prepare('SELECT COUNT(*) c FROM devices WHERE group_id = ? AND last_seen > ?')
-      .get(g.id, now() - 60000).c;
-  }
-  const list = rows.map((r) => {
-    const g = groups.find((x) => x.id === r.group_id) || {};
-    const og = groups.find((x) => x.id === r.out_group_id) || {};
-    return {
-      id: r.id, name: r.name, port: r.port, protocol: r.protocol, status: r.status,
-      group_id: r.group_id, group_name: g.name || '-', multiplier: g.multiplier ?? 1,
-      role: g.role, device_count: devCount[r.group_id] || 0,
-      target: r.target_addr ? `${r.target_addr}:${r.target_port}` : '',
-      out_group_id: r.out_group_id || 0, out_group_name: og.name || '', relay_port: r.relay_port || 0,
-      speed_mbps: ruleSpeed(r, u.speed_mbps),
-      used_bytes: r.used_bytes, tag: r.tag, sort: r.sort, note: r.note, created_at: r.created_at,
-    };
-  });
-  ok(ctx.res, {
-    list,
-    stats: {
-      traffic_used: u.traffic_used, traffic_total: u.traffic_total,
-      expired_at: u.expired_at, rule_count: list.length, max_rules: u.max_rules,
-      speed_mbps: u.speed_mbps || 0,
-    },
-    groups: groups.map((g) => ({ id: g.id, name: g.name, role: g.role, port_range: g.port_range, multiplier: g.multiplier })),
-  });
+/* 定时清理过期会话 */
+setInterval(() => {
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now());
+}, 3600 * 1000);
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`NyanLike 转发面板已启动: http://127.0.0.1:${PORT}`);
+  console.log('默认管理员: admin / admin12345 （首次登录后请改密码）');
 });
