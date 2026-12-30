@@ -1,0 +1,277 @@
+#!/usr/bin/env node
+'use strict';
+/* ============================================================
+   NyanLike 节点 Agent（支持 A+B 双机隧道 + 按规则/账号限速）
+   在入口/出口服务器上运行：拉取规则 -> 下发 iptables + tc -> 上报流量
+
+   用法:
+     node agent.js --server http://panel:8080 --token xxxx
+     node agent.js ... --dry-run     只打印命令（Windows 调试）
+     node agent.js ... --simulate    不走 iptables，模拟流量（本地演示）
+   ============================================================ */
+
+const http = require('node:http');
+const https = require('node:https');
+const os = require('node:os');
+const { execSync } = require('node:child_process');
+
+const argv = process.argv.slice(2);
+function arg(name, dflt) {
+  const i = argv.findIndex((a) => a === '--' + name);
+  if (i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--')) return argv[i + 1];
+  return argv.includes('--' + name) ? true : dflt;
+}
+const SERVER = String(arg('server', process.env.PANEL_SERVER || '')).replace(/\/+$/, '');
+const TOKEN = String(arg('token', process.env.PANEL_TOKEN || ''));
+const INTERVAL = Number(arg('interval', 15)) * 1000;
+const DRY = !!arg('dry-run', false) || process.platform === 'win32';
+const SIMULATE = !!arg('simulate', false);
+const VERSION = 'agent-20261230b';
+
+if (!SERVER || !TOKEN) {
+  console.error('缺少参数：--server http://面板地址 --token 设备组密钥');
+  process.exit(1);
+}
+
+/* ---------------- HTTP ---------------- */
+function req(method, p, body) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(SERVER + p);
+    const lib = u.protocol === 'https:' ? https : http;
+    const data = body ? JSON.stringify(body) : null;
+    const r = lib.request(u, {
+      method,
+      headers: Object.assign({ 'Content-Type': 'application/json' }, data ? { 'Content-Length': Buffer.byteLength(data) } : {}),
+      timeout: 15000,
+    }, (res) => {
+      let buf = '';
+      res.on('data', (c) => (buf += c));
+      res.on('end', () => {
+        try {
+          const j = JSON.parse(buf);
+          if (j.code !== 0) return reject(new Error(j.message || 'api error'));
+          resolve(j.data);
+        } catch (e) { reject(new Error('bad response: ' + buf.slice(0, 120))); }
+      });
+    });
+    r.on('timeout', () => r.destroy(new Error('timeout')));
+    r.on('error', reject);
+    if (data) r.write(data);
+    r.end();
+  });
+}
+
+/* ---------------- 系统命令 ---------------- */
+function run(cmd) {
+  if (DRY) {
+    console.log('[dry]', cmd);
+    return { ok: true, out: '' };
+  }
+  try {
+    return { ok: true, out: execSync(cmd, { stdio: ['ignore', 'pipe', 'pipe'] }).toString() };
+  } catch (e) {
+    return { ok: false, out: (e.stdout || '').toString() };
+  }
+}
+function exists(cmd) {
+  // 已存在则跳过执行
+  return run(cmd + ' >/dev/null 2>&1').ok;
+}
+
+const detectIface = () => {
+  if (process.platform !== 'linux') return 'eth0';
+  try { return execSync("ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i==\"dev\") print $(i+1)}'").toString().trim() || 'eth0'; }
+  catch { return 'eth0'; }
+};
+const IFACE = detectIface();
+
+const CH = (id) => 'NYF_' + id;   // 入口规则链（计数）
+const RH = (id) => 'NYR_' + id;   // 出口中转链
+
+function ensureGlobal() {
+  if (process.platform === 'linux') {
+    run('sysctl -w net.ipv4.ip_forward=1');
+    if (!exists(`iptables -t nat -C POSTROUTING -o ${IFACE} -j MASQUERADE`)) {
+      run(`iptables -t nat -A POSTROUTING -o ${IFACE} -j MASQUERADE`);
+    }
+  }
+  // 连接标记：用于 tc 按规则限速（双向都带同一个 mark）
+  if (!exists('iptables -t mangle -C PREROUTING -j CONNMARK --restore-mark')) {
+    run('iptables -t mangle -A PREROUTING -j CONNMARK --restore-mark');
+  }
+  if (!exists('iptables -t mangle -C POSTROUTING -j CONNMARK --restore-mark')) {
+    run('iptables -t mangle -A POSTROUTING -j CONNMARK --restore-mark');
+  }
+  const q = run(`tc qdisc show dev ${IFACE}`);
+  if (!/htb/.test(q.out)) {
+    run(`tc qdisc add dev ${IFACE} root handle 1: htb default 1`);
+  }
+}
+
+/* ---------------- 入口规则 ---------------- */
+function applyEntry(r) {
+  const ch = CH(r.id);
+  const proto = r.protocol === 'both' ? 'tcp' : r.protocol;
+  const proto2 = r.protocol === 'both' ? true : false;
+  const target = `${r.target_addr}:${r.target_port}`;
+
+  run(`iptables -t nat -N ${ch}`);
+  run(`iptables -t nat -F ${ch}`);
+  run(`iptables -t nat -A ${ch} -p ${proto} -j DNAT --to-destination ${target}`);
+  if (proto2) run(`iptables -t nat -A ${ch} -p udp -j DNAT --to-destination ${target}`);
+  for (const p of proto2 ? ['tcp', 'udp'] : [proto]) {
+    if (!exists(`iptables -t nat -C PREROUTING -p ${p} --dport ${r.port} -j ${ch}`)) {
+      run(`iptables -t nat -I PREROUTING 1 -p ${p} --dport ${r.port} -j ${ch}`);
+      run(`iptables -t mangle -I PREROUTING 1 -p ${p} --dport ${r.port} -j CONNMARK --set-mark 0x${r.id}`);
+    }
+  }
+
+  /* filter：放行 + 计数（conntrack 按原始目的端口统计双向字节） */
+  run(`iptables -N ${ch}`);
+  run(`iptables -F ${ch}`);
+  run(`iptables -A ${ch} -m conntrack --ctorigdstport ${r.port} -j ACCEPT`);
+  if (!exists(`iptables -C FORWARD -j ${ch}`)) run(`iptables -I FORWARD 1 -j ${ch}`);
+
+  /* 限速：htb 类 + fw 过滤 */
+  if (r.speed > 0) {
+    if (!exists(`tc class show dev ${IFACE} classid 1:${r.id}`)) {
+      run(`tc class add dev ${IFACE} parent 1: classid 1:${r.id} htb rate ${r.speed}mbit ceil ${r.speed}mbit burst 32k`);
+    }
+    if (!exists(`tc filter show dev ${IFACE} parent 1: handle ${r.id}`)) {
+      run(`tc filter add dev ${IFACE} parent 1: protocol all handle ${r.id} fw classid 1:${r.id}`);
+    }
+  }
+}
+
+/* ---------------- 出口中转 ---------------- */
+function applyRelay(r) {
+  const ch = RH(r.id);
+  const proto = r.protocol === 'both' ? 'tcp' : r.protocol;
+  const target = `${r.target_addr}:${r.target_port}`;
+  run(`iptables -t nat -N ${ch}`);
+  run(`iptables -t nat -F ${ch}`);
+  run(`iptables -t nat -A ${ch} -p ${proto} -j DNAT --to-destination ${target}`);
+  if (r.protocol === 'both') run(`iptables -t nat -A ${ch} -p udp -j DNAT --to-destination ${target}`);
+  for (const p of r.protocol === 'both' ? ['tcp', 'udp'] : [proto]) {
+    if (!exists(`iptables -t nat -C PREROUTING -p ${p} --dport ${r.port} -j ${ch}`)) {
+      run(`iptables -t nat -I PREROUTING 1 -p ${p} --dport ${r.port} -j ${ch}`);
+    }
+  }
+  run(`iptables -N ${ch}`);
+  run(`iptables -F ${ch}`);
+  run(`iptables -A ${ch} -j ACCEPT`);
+  if (!exists(`iptables -C FORWARD -j ${ch}`)) run(`iptables -I FORWARD 1 -j ${ch}`);
+}
+
+/* ---------------- 清理 ---------------- */
+function removeRule(id, port, kind) {
+  const ch = kind === 'relay' ? RH(id) : CH(id);
+  for (const t of ['nat', 'filter']) {
+    for (const p of ['tcp', 'udp']) {
+      run(`iptables -t ${t} -D PREROUTING -p ${p} --dport ${port} -j ${ch}`);
+      run(`iptables -t mangle  -D PREROUTING -p ${p} --dport ${port} -j CONNMARK --set-mark 0x${id}`);
+    }
+    run(`iptables -D FORWARD -j ${ch}`);
+    run(`iptables -t ${t} -F ${ch}`);
+    run(`iptables -t ${t} -X ${ch}`);
+  }
+  run(`tc class del dev ${IFACE} classid 1:${id}`);
+  run(`tc filter del dev ${IFACE} parent 1: handle ${id}`);
+}
+
+function readBytes(id) {
+  if (DRY && !SIMULATE) return 0;
+  const out = run(`iptables -v -x -n -L ${CH(id)}`).out;
+  let bytes = 0;
+  for (const l of out.split('\n')) {
+    const m = l.trim().match(/^\s*(\d+)\s+(\d+)/);
+    if (m) bytes = Math.max(bytes, Number(m[1]));
+  }
+  return bytes;
+}
+
+/* ---------------- 主循环 ---------------- */
+const applied = new Map();  // id -> {port, speed, kind}
+const relays = new Map();
+const simBytes = {};
+
+async function sync() {
+  const cfg = await req('GET', `/api/v1/agent/config?token=${encodeURIComponent(TOKEN)}`);
+  ensureGlobal();
+
+  /* 入口规则 */
+  const want = new Map(cfg.rules.map((r) => [Number(r.id), r]));
+  for (const [id, info] of Array.from(applied)) {
+    if (!want.has(id)) { removeRule(id, info.port, 'entry'); applied.delete(id); }
+  }
+  for (const [id, r] of want) {
+    const prev = applied.get(id);
+    if (!prev || prev.port !== r.port || prev.target !== `${r.target_addr}:${r.target_port}` || prev.speed !== r.speed) {
+      if (prev) removeRule(id, prev.port, 'entry');
+      applyEntry(r);
+      applied.set(id, { port: r.port, target: `${r.target_addr}:${r.target_port}`, speed: r.speed });
+      console.log(`[entry] #${id} :${r.port} -> ${r.target_addr}:${r.target_port}${r.speed ? `  限速 ${r.speed}Mbps` : ''}${r.tunnel ? '  (隧道)' : ''}`);
+    }
+  }
+
+  /* 出口中转 */
+  const wantR = new Map((cfg.relays || []).map((r) => [Number(r.id), r]));
+  for (const [id, info] of Array.from(relays)) {
+    if (!wantR.has(id)) { removeRule(id, info.port, 'relay'); relays.delete(id); }
+  }
+  for (const [id, r] of wantR) {
+    const prev = relays.get(id);
+    if (!prev || prev.port !== r.port) {
+      if (prev) removeRule(id, prev.port, 'relay');
+      applyRelay(r);
+      relays.set(id, { port: r.port });
+      console.log(`[relay] #${id} :${r.port} -> ${r.target_addr}:${r.target_port}`);
+    }
+  }
+
+  if ((cfg.pending || []).length) {
+    console.warn('[pending] 未下发:', cfg.pending.map((x) => `#${x.id} ${x.reason}`).join(', '));
+  }
+  return cfg;
+}
+
+async function report() {
+  const stats = {};
+  for (const id of applied.keys()) {
+    if (SIMULATE) {
+      simBytes[id] = (simBytes[id] || 0) + Math.floor(Math.random() * 900 + 100);
+      stats[id] = { total: simBytes[id] };
+    } else {
+      stats[id] = { total: readBytes(id) };
+    }
+  }
+  if (Object.keys(stats).length === 0) return;
+  await req('POST', '/api/v1/agent/report', { token: TOKEN, stats });
+}
+
+(async function main() {
+  console.log(`NyanLike Agent ${VERSION}  系统=${os.platform()}  面板=${SERVER}  网卡=${IFACE}`);
+  const hello = await req('POST', '/api/v1/agent/hello', { token: TOKEN, version: VERSION, os: os.platform() });
+  console.log(`[hello] 设备组: ${hello.group.name}  类型: ${hello.group.role}  倍率: ${hello.group.multiplier}`);
+  ensureGlobal();
+  await sync();
+  let tick = 0;
+  const syncEvery = Math.max(1, Math.round(30000 / INTERVAL));
+  const loop = setInterval(async () => {
+    try {
+      tick++;
+      if (tick % syncEvery === 0) await sync();
+      await report();
+      await req('POST', '/api/v1/agent/heartbeat', { token: TOKEN }).catch(() => {});
+    } catch (e) {
+      console.error('[loop]', e.message);
+    }
+  }, INTERVAL);
+  process.on('SIGINT', () => {
+    console.log('退出，清理转发规则…');
+    clearInterval(loop);
+    for (const [id, info] of applied) removeRule(id, info.port, 'entry');
+    for (const [id, info] of relays) removeRule(id, info.port, 'relay');
+    process.exit(0);
+  });
+})();
