@@ -2,7 +2,20 @@
 /* 用户端路由：转发规则、节点状态、商城、订单、兑换码、邀请 */
 module.exports = (api) => {
   const { db, on, ok, fail, siteGet, now, ruleSpeed, allocatePort, GB, DAY, fmtGB,
-    ruleCount, userExpired, trafficExceeded, applyPackage } = api;
+    ruleCount, userExpired, trafficExceeded } = api;
+
+  /* 套餐生效（与 server.js 内 applyPackage 同口径）：流量/时长/用户组/规则数/限速 */
+  function applyPackage(u, pkg) {
+    const base = Math.max(u.expired_at || 0, now());
+    const expired = pkg.days > 0 ? base + pkg.days * DAY : base;
+    const trafficTotal = pkg.traffic_gb > 0 ? pkg.traffic_gb * GB : u.traffic_total;
+    const group = pkg.group_id || u.group_id;
+    const maxRules = pkg.max_rules > 0 ? pkg.max_rules : u.max_rules;
+    const speed = Number(pkg.speed_mbps || 0) > 0 ? Number(pkg.speed_mbps) : u.speed_mbps;
+    db.prepare('UPDATE users SET expired_at=?, traffic_total=?, group_id=?, max_rules=?, speed_mbps=?, package_id=? WHERE id=?')
+      .run(expired, trafficTotal, group, maxRules, speed, pkg.id, u.id);
+    db.prepare('UPDATE rules SET status = ? WHERE user_id = ? AND status = ?').run('active', u.id, 'expired');
+  }
 
   on('POST', '/api/v1/user/rules', (ctx) => {
     const u = ctx.user;
@@ -162,8 +175,7 @@ module.exports = (api) => {
     db.prepare('UPDATE users SET balance = balance - ? WHERE id = ?').run(p.price, u.id);
     db.prepare('INSERT INTO orders(user_id,package_id,package_name,amount,status,created_at) VALUES(?,?,?,?,?,?)')
       .run(u.id, p.id, p.name, p.price, 'paid', now());
-    const u2 = db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
-    api.applyPackage(u2, p);
+    applyPackage(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id), p);
     ok(ctx.res, { ok: true });
   });
 
