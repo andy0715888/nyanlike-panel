@@ -9,6 +9,33 @@
   const CSS = `
 .dev-addr{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .form-tip{color:#8f959e;font-size:12px;margin-top:4px}
+.mb0{margin-bottom:0}
+.name-line{display:flex;align-items:center;justify-content:flex-start;gap:14px;margin-bottom:6px}
+.name-line label{margin:0}
+.w-rule{width:min(480px,100%)!important}
+.tls-hint{color:#1677ff;font-size:13px;cursor:default}
+.sel{position:relative}
+.sel-box{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:6px 11px;border:1px solid #dcdfe5;border-radius:6px;background:#fff;cursor:pointer;font-size:14px;color:#1f2329}
+.sel-box:hover{border-color:#1677ff}
+.sel-box.open{border-color:#1677ff;box-shadow:0 0 0 2px rgba(22,119,255,.1)}
+.sel-arrow{color:#a8abb2;font-size:12px;flex:none}
+.sel-text{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sel-list{position:absolute;z-index:40;left:0;right:0;margin-top:4px;background:#fff;border:1px solid #e5e6eb;border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.08);padding:4px;max-height:280px;overflow:auto}
+.sel-item{display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:4px;cursor:pointer;font-size:14px;white-space:nowrap}
+.sel-item:hover{background:#f2f7ff}
+.sel-item.on{background:#eef4ff}
+.bd{display:inline-block;padding:0 6px;height:20px;line-height:19px;border-radius:4px;font-size:12px;background:#e8f8ee;color:#1a7f37;border:1px solid #bfe9cd}
+.bd.red{background:#ffece8;color:#d4380d;border-color:#ffcfc4}
+.adv{border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;margin-top:14px}
+.adv-h{display:flex;align-items:center;gap:6px;padding:11px 14px;background:#fafafa;font-weight:600;font-size:14px;cursor:pointer;user-select:none}
+.adv-chev{display:inline-block;transition:transform .15s;color:#8f959e}
+.adv.closed .adv-chev{transform:rotate(-90deg)}
+.adv.closed .adv-b{display:none}
+.adv-b{padding:12px 14px 2px}
+.q{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;border:1px solid #c9cdd4;color:#8f959e;font-size:10px;margin-left:3px;cursor:help}
+.ipt{display:flex;align-items:stretch}
+.ipt .input{border-radius:6px 0 0 6px;border-right:0;flex:1}
+.ipt .unit{display:flex;align-items:center;padding:0 12px;border:1px solid #dcdfe5;border-radius:0 6px 6px 0;background:#fafafa;color:#5f6368;font-size:13px}
 `;
   const style = document.createElement('style');
   style.textContent = CSS;
@@ -209,5 +236,173 @@
       const f = (d.list || []).find((x) => String(x.id) === String(id));
       if (f) window.openDeviceGroupModal(f);
     }).catch(() => toast('读取设备组失败'));
+  }, true);
+
+  /* 7. 「添加规则」弹窗（照 nyaa 复刻：名称/入口/监听端口/目标地址 + 高级选项） */
+  const LB_OPTS = [
+    ['random', '随机'], ['round', '轮询'], ['ip_hash', 'ip_hash'],
+    ['least_conn', '最小连接数'], ['failover', '故障转移'],
+  ];
+  const toOpts = (pairs, val) => pairs.map(([v, t]) => `<option value="${v}" ${String(val) === String(v) ? 'selected' : ''}>${t}</option>`).join('');
+  const groupItem = (g, on) => `<div class="sel-item ${on ? 'on' : ''}" data-gid="${g.id}"><span>${esc(g.name)}</span><span class="bd">倍率 ${g.multiplier}</span>${g.devices ? '' : '<span class="bd red">无设备</span>'}</div>`;
+
+  window.openRuleModal = async function (rule) {
+    const r = rule || {};
+    if (rule) {
+      try { Object.assign(r, (await api('/user/rules/' + rule.id + '/ext')) || {}); } catch (e) {}
+    }
+    let list = [];
+    try { list = ((await api('/user/rules/entry-groups')) || {}).list || []; } catch (e) { list = []; }
+    if (!list.length) { toast('还没有可用的入口设备组，先去设备组管理里添加', 'err'); return; }
+    const cur = list.find((g) => Number(g.id) === Number(r.group_id)) || list[0];
+    const outs = list.filter((g) => g.role === 'out');
+    const inList = list.filter((g) => g.role !== 'out');
+    const tgt = String(r.targets || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    if (!tgt.length && r.target_addr) tgt.push(r.target_addr + ':' + r.target_port);
+
+    const closeRule = openModal({
+      wide: true,
+      title: rule ? '编辑规则' : '添加规则',
+      okText: '确定',
+      body: `
+        <div class="field mb0">
+          <div class="name-line"><label>名称</label><span class="tls-hint" title="站点未启用 TLS 入站，规则以明文 TCP/UDP 方式转发">TLS 入站: 未开启</span></div>
+          <input class="input" name="name" value="${esc(r.name || '')}" />
+        </div>
+        <div class="field"><label>入口</label>
+          <div class="sel">
+            <input type="hidden" name="group_id" value="${cur.id}" />
+            <div class="sel-box"><span class="sel-text">${groupItem(cur, false).replace(/^<div[^>]*>|<\/div>$/g, '')}</span><span class="sel-arrow">⌄</span></div>
+            <div class="sel-list" hidden>${(inList.length ? inList : list).map((g) => groupItem(g, g.id === cur.id)).join('')}</div>
+          </div>
+        </div>
+        <div class="field"><label>监听端口</label><input class="input" name="port" type="number" value="${r.port || ''}" placeholder="留空则随机" /></div>
+        <div class="field"><label>目标地址</label>
+          <textarea class="input" name="targets" rows="6" placeholder="一行一个，空行会被忽略，格式如下：&#10;&#10;1.2.3.4:5678&#10;[2001::]:80&#10;example.com:443">${esc(tgt.join('\n'))}</textarea>
+        </div>
+        <div class="adv">
+          <div class="adv-h" data-adv><span class="adv-chev">⌄</span>高级选项</div>
+          <div class="adv-b">
+            <div class="field"><label>负载均衡策略</label>
+              <select class="input" name="lb">${toOpts(LB_OPTS, r.lb || 'random')}</select>
+            </div>
+            <div class="field"><label>接受 Proxy Protocol <span class="q" title="入口是否接收上游传来的 PROXY 协议头">?</span></label>
+              <select class="input" name="accept_proxy">${toOpts([[0, '关闭'], [1, '开启']], r.accept_proxy || 0)}</select>
+            </div>
+            <div class="field"><label>发送 Proxy Protocol <span class="q" title="转发到目标时是否携带 PROXY 协议头">?</span></label>
+              <select class="input" name="send_proxy">${toOpts([[0, '关闭'], [1, '开启']], r.send_proxy || 0)}</select>
+            </div>
+            <div class="field"><label>规则限速 <span class="q" title="0 表示跟随账号限速">?</span></label>
+              <div class="ipt"><input class="input" name="speed_mbps" type="number" step="0.1" min="0" value="${r.speed_mbps || 0}" /><span class="unit">Mbps</span></div>
+            </div>
+            <div class="field"><label>IP 限制 <span class="q" title="同一时间允许的独立来源 IP 数，0 表示不限制">?</span></label>
+              <input class="input" name="ip_limit" type="number" min="0" value="${r.ip_limit || 0}" />
+            </div>
+            <div class="field"><label>连接数限制 <span class="q" title="同时建立的连接数上限，0 表示不限制">?</span></label>
+              <input class="input" name="conn_limit" type="number" min="0" value="${r.conn_limit || 0}" />
+            </div>
+            <div class="field"><label>协议</label>
+              <select class="input" name="protocol">${toOpts([['tcp', 'TCP'], ['udp', 'UDP'], ['both', 'TCP + UDP']], r.protocol || 'tcp')}</select>
+            </div>
+            <div class="field"><label>出口节点（A → B 隧道，可空）</label>
+              <select class="input" name="out_group_id">
+                <option value="0" ${!r.out_group_id ? 'selected' : ''}>不使用（入口直出目标）</option>
+                ${outs.map((g) => `<option value="${g.id}" ${Number(r.out_group_id) === Number(g.id) ? 'selected' : ''}>${esc(g.name)}（倍率 ${g.multiplier}）</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>分组标签</label><input class="input" name="tag" value="${esc(r.tag || '')}" placeholder="例如 直播 / 视频" /></div>
+            <div class="field"><label>备注</label><input class="input" name="note" value="${esc(r.note || '')}" /></div>
+          </div>
+        </div>`,
+      onOk: async (form) => {
+        const fd = new FormData(form);
+        const lines = String(fd.get('targets') || '').split('\n').map((s) => s.trim()).filter(Boolean);
+        if (!lines.length) { toast('目标地址至少要填一行', 'err'); return false; }
+        const parsed = [];
+        for (const ln of lines) {
+          const m = ln.match(/^(\[[0-9a-fA-F:]+\]|[^\s:]+):(\d{1,5})$/);
+          if (!m) { toast('目标地址格式不正确：' + ln, 'err'); return false; }
+          parsed.push({ host: m[1].replace(/^\[/, '').replace(/\]$/, ''), port: Number(m[2]) });
+        }
+        const payload = {
+          name: String(fd.get('name') || '').trim() || '未命名',
+          group_id: Number(fd.get('group_id')),
+          out_group_id: Number(fd.get('out_group_id') || 0),
+          port: fd.get('port') ? Number(fd.get('port')) : 0,
+          protocol: String(fd.get('protocol') || 'tcp'),
+          target_addr: parsed[0].host,
+          target_port: parsed[0].port,
+          speed_mbps: Number(fd.get('speed_mbps') || 0),
+          tag: String(fd.get('tag') || ''),
+          note: String(fd.get('note') || ''),
+        };
+        const res = rule
+          ? await api('/user/rules/' + rule.id, { method: 'PUT', body: payload })
+          : await api('/user/rules', { method: 'POST', body: payload });
+        const id = rule ? rule.id : (res && res.id);
+        if (id) {
+          await api('/user/rules/' + id + '/ext', { method: 'PUT', body: {
+            targets: lines.join('\n'),
+            lb: String(fd.get('lb') || 'random'),
+            accept_proxy: Number(fd.get('accept_proxy') || 0),
+            send_proxy: Number(fd.get('send_proxy') || 0),
+            ip_limit: Number(fd.get('ip_limit') || 0),
+            conn_limit: Number(fd.get('conn_limit') || 0),
+          } });
+        }
+        toast(rule ? '规则已更新' : '规则已创建');
+        state.rulesData = null;
+        render();
+      },
+    });
+    const boxEl = document.querySelector('#modalWrap .modal');
+    if (boxEl) boxEl.classList.add('w-rule');
+    return closeRule;
+  };
+
+  /* 下拉框 / 高级选项折叠 */
+  document.addEventListener('click', function (e) {
+    const box = e.target.closest('.sel-box');
+    if (box) {
+      const sel = box.closest('.sel');
+      const listEl = sel.querySelector('.sel-list');
+      const wasOpen = !listEl.hidden;
+      document.querySelectorAll('.sel-list').forEach((l) => { l.hidden = true; });
+      document.querySelectorAll('.sel-box').forEach((b) => b.classList.remove('open'));
+      if (!wasOpen) { listEl.hidden = false; box.classList.add('open'); }
+      return;
+    }
+    const it = e.target.closest('.sel-item');
+    if (it) {
+      const sel = it.closest('.sel');
+      const hidden = sel.querySelector('input[type=hidden]');
+      if (hidden) hidden.value = it.getAttribute('data-gid');
+      const txt = sel.querySelector('.sel-text');
+      if (txt) txt.innerHTML = it.innerHTML;
+      const listEl = sel.querySelector('.sel-list');
+      if (listEl) listEl.hidden = true;
+      const b = sel.querySelector('.sel-box');
+      if (b) b.classList.remove('open');
+      return;
+    }
+    const adv = e.target.closest('[data-adv]');
+    if (adv) adv.closest('.adv').classList.toggle('closed');
+  });
+
+  /* 「添加规则 / 编辑规则」点击由本文件接管，不依赖旧版事件分发 */
+  document.addEventListener('click', function (e) {
+    const el = e.target.closest('[data-act="new-rule"],[data-act="edit-rule"]');
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (String(el.getAttribute('data-act')) === 'new-rule') { window.openRuleModal(null); return; }
+    const id = Number(el.getAttribute('data-id'));
+    const hit = ((state.rulesData || {}).list || []).find((x) => Number(x.id) === id);
+    if (hit) { window.openRuleModal(hit); return; }
+    api('/user/rules').then((d) => {
+      state.rulesData = d;
+      const f = (d.list || []).find((x) => Number(x.id) === id);
+      if (f) window.openRuleModal(f);
+    }).catch(() => toast('读取规则失败', 'err'));
   }, true);
 })();
