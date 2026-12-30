@@ -1,0 +1,100 @@
+'use strict';
+/* 节点端路由： hello / config / report / heartbeat */
+module.exports = (api) => {
+  const { db, on, ok, fail, now, trafficFactor, outDeviceIp, ruleSpeed } = api;
+
+  const clientIp = (ctx) => (ctx.req.headers['x-real-ip'] || ctx.req.socket.remoteAddress || '').replace('::ffff:', '');
+
+  on('POST', '/api/v1/agent/hello', (ctx) => {
+    const { token, version, os } = ctx.body;
+    const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(String(token || ''));
+    if (!g) return fail(ctx.res, 'token 无效', 401);
+    const ip = clientIp(ctx);
+    let d = db.prepare('SELECT * FROM devices WHERE group_id = ? AND ip = ?').get(g.id, ip);
+    if (!d) {
+      const info = db.prepare('INSERT INTO devices(group_id,ip,name,last_seen,version,os) VALUES(?,?,?,?,?,?)')
+        .run(g.id, ip, ip, now(), version || '', os || '');
+      d = db.prepare('SELECT * FROM devices WHERE id = ?').get(info.lastInsertRowid);
+    } else {
+      db.prepare('UPDATE devices SET last_seen=?, version=?, os=? WHERE id=?').run(now(), version || '', os || '', d.id);
+    }
+    ok(ctx.res, {
+      device_id: d.id,
+      group: { id: g.id, name: g.name, role: g.role, port_range: g.port_range, multiplier: g.multiplier },
+    });
+  });
+
+  on('GET', '/api/v1/agent/config', (ctx) => {
+    const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(String(ctx.query.token || ''));
+    if (!g) return fail(ctx.res, 'token 无效', 401);
+    /* 入口规则：若配置了出口节点，目标改写为「出口设备IP:中转端口」 */
+    const entries = db.prepare(`SELECT r.*, u.speed_mbps user_speed FROM rules r
+      LEFT JOIN users u ON u.id = r.user_id
+      WHERE r.group_id = ? AND r.status = 'active'`).all(g.id);
+    const rules = [];
+    const pending = [];
+    for (const r of entries) {
+      let addr = r.target_addr, port = r.target_port;
+      if (r.out_group_id) {
+        const ip = outDeviceIp(r.out_group_id);
+        if (!ip || !r.relay_port) {
+          pending.push({ id: r.id, reason: !ip ? '出口设备离线/未接入' : '缺少中转端口' });
+          continue;
+        }
+        addr = ip; port = r.relay_port;
+      }
+      rules.push({
+        id: r.id, port: r.port, target_addr: addr, target_port: port,
+        protocol: r.protocol, speed: ruleSpeed(r, r.user_speed), tunnel: !!r.out_group_id,
+      });
+    }
+    /* 出口中转：本机收到 relay_port 的连接后再转给最终目标 */
+    const relays = db.prepare(`SELECT r.* FROM rules r
+      WHERE r.out_group_id = ? AND r.status = 'active' AND r.relay_port > 0`).all(g.id)
+      .map((r) => ({
+        id: r.id, port: r.relay_port, target_addr: r.target_addr, target_port: r.target_port,
+        protocol: r.protocol, speed: 0, tunnel: true,
+      }));
+    ok(ctx.res, { rules, relays, pending, role: g.role, multiplier: g.multiplier, server_time: now() });
+  });
+
+  on('POST', '/api/v1/agent/report', (ctx) => {
+    const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(String(ctx.body.token || ''));
+    if (!g) return fail(ctx.res, 'token 无效', 401);
+    const stats = ctx.body.stats || {};
+    const day = new Date(now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    for (const [idStr, rawObj] of Object.entries(stats)) {
+      const id = Number(idStr);
+      const raw = Number((rawObj && rawObj.total) || rawObj || 0);
+      const r = db.prepare('SELECT * FROM rules WHERE id = ? AND group_id = ?').get(id, g.id);
+      if (!r) continue;
+      const factor = trafficFactor(g.multiplier);
+      const newUsed = raw * factor;
+      // 节点重启后 iptables 计数器会归零：raw 回退时按新计数器重新起算
+      const prevUsed = r.used_bytes || 0;
+      const delta = raw < (r.raw_bytes || 0) ? newUsed : Math.max(0, newUsed - prevUsed);
+      const accUsed = prevUsed + delta;
+      db.prepare('UPDATE rules SET raw_bytes = ?, used_bytes = ? WHERE id = ?').run(raw, accUsed, id);
+      if (delta <= 0) continue;
+      const u = db.prepare('SELECT * FROM users WHERE id = ?').get(r.user_id);
+      if (u) {
+        const used = u.traffic_used + delta;
+        db.prepare('UPDATE users SET traffic_used = ? WHERE id = ?').run(used, u.id);
+        db.prepare(`INSERT INTO stat_day(day,user_id,bytes) VALUES(?,?,?) ON CONFLICT(day,user_id)
+          DO UPDATE SET bytes = bytes + excluded.bytes`).run(day, u.id, delta);
+        if (u.traffic_total > 0 && used >= u.traffic_total) {
+          db.prepare(`UPDATE rules SET status = 'exceeded' WHERE user_id = ? AND status = 'active'`).run(u.id);
+        }
+      }
+    }
+    ok(ctx.res, {});
+  });
+
+  on('POST', '/api/v1/agent/heartbeat', (ctx) => {
+    const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(String(ctx.body.token || ''));
+    if (!g) return fail(ctx.res, 'token 无效', 401);
+    const d = db.prepare('SELECT * FROM devices WHERE group_id = ? AND ip = ?').get(g.id, clientIp(ctx));
+    if (d) db.prepare('UPDATE devices SET last_seen = ? WHERE id = ?').run(now(), d.id);
+    ok(ctx.res, {});
+  });
+};
