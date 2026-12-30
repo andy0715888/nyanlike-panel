@@ -26,7 +26,7 @@ const TOKEN = String(arg('token', process.env.PANEL_TOKEN || ''));
 const INTERVAL = Number(arg('interval', 15)) * 1000;
 const DRY = !!arg('dry-run', false) || process.platform === 'win32';
 const SIMULATE = !!arg('simulate', false);
-const VERSION = 'agent-20261230b';
+const VERSION = 'agent-20261230c';
 
 if (!SERVER || !TOKEN) {
   console.error('缺少参数：--server http://面板地址 --token 设备组密钥');
@@ -73,8 +73,8 @@ function run(cmd) {
     return { ok: false, out: (e.stdout || '').toString() };
   }
 }
-function exists(cmd) {
-  // 已存在则跳过执行
+function has(cmd) {
+  // 仅用于「存在即跳过」的判断
   return run(cmd + ' >/dev/null 2>&1').ok;
 }
 
@@ -87,24 +87,33 @@ const IFACE = detectIface();
 
 const CH = (id) => 'NYF_' + id;   // 入口规则链（计数）
 const RH = (id) => 'NYR_' + id;   // 出口中转链
+/* 限速用 htb 类号，偏移 100 避开 default 类 */
+const CID = (id) => 100 + Number(id);
+const DEF_CLASS = 9999;
 
 function ensureGlobal() {
   if (process.platform === 'linux') {
     run('sysctl -w net.ipv4.ip_forward=1');
-    if (!exists(`iptables -t nat -C POSTROUTING -o ${IFACE} -j MASQUERADE`)) {
+    if (!has(`iptables -t nat -C POSTROUTING -o ${IFACE} -j MASQUERADE`)) {
       run(`iptables -t nat -A POSTROUTING -o ${IFACE} -j MASQUERADE`);
     }
   }
-  // 连接标记：用于 tc 按规则限速（双向都带同一个 mark）
-  if (!exists('iptables -t mangle -C PREROUTING -j CONNMARK --restore-mark')) {
-    run('iptables -t mangle -A PREROUTING -j CONNMARK --restore-mark');
+  /* 连接标记：PREROUTING 先还原，POSTROUTING 再还原，供 tc fw 过滤使用 */
+  if (!has('iptables -t mangle -C PREROUTING -j CONNMARK --restore-mark')) {
+    run('iptables -t mangle -I PREROUTING 1 -j CONNMARK --restore-mark');
   }
-  if (!exists('iptables -t mangle -C POSTROUTING -j CONNMARK --restore-mark')) {
+  if (!has('iptables -t mangle -C POSTROUTING -j CONNMARK --restore-mark')) {
     run('iptables -t mangle -A POSTROUTING -j CONNMARK --restore-mark');
   }
+  /* htb 根队列：必须有 default 类，否则未分类流量会被丢弃（会断开 SSH！） */
   const q = run(`tc qdisc show dev ${IFACE}`);
-  if (!/htb/.test(q.out)) {
-    run(`tc qdisc add dev ${IFACE} root handle 1: htb default 1`);
+  if (!DRY && !/htb/.test(q.out)) {
+    run(`tc qdisc add dev ${IFACE} root handle 1: htb default ${DEF_CLASS}`);
+  } else if (DRY) {
+    run(`tc qdisc add dev ${IFACE} root handle 1: htb default ${DEF_CLASS}`);
+  }
+  if (DRY || !has(`tc class show dev ${IFACE} | grep -q '1:${DEF_CLASS}'`)) {
+    run(`tc class replace dev ${IFACE} parent 1: classid 1:${DEF_CLASS} htb rate 10000mbit ceil 10000mbit burst 1m`);
   }
 }
 
@@ -112,7 +121,7 @@ function ensureGlobal() {
 function applyEntry(r) {
   const ch = CH(r.id);
   const proto = r.protocol === 'both' ? 'tcp' : r.protocol;
-  const proto2 = r.protocol === 'both' ? true : false;
+  const proto2 = r.protocol === 'both';
   const target = `${r.target_addr}:${r.target_port}`;
 
   run(`iptables -t nat -N ${ch}`);
@@ -120,9 +129,12 @@ function applyEntry(r) {
   run(`iptables -t nat -A ${ch} -p ${proto} -j DNAT --to-destination ${target}`);
   if (proto2) run(`iptables -t nat -A ${ch} -p udp -j DNAT --to-destination ${target}`);
   for (const p of proto2 ? ['tcp', 'udp'] : [proto]) {
-    if (!exists(`iptables -t nat -C PREROUTING -p ${p} --dport ${r.port} -j ${ch}`)) {
+    if (!has(`iptables -t nat -C PREROUTING -p ${p} --dport ${r.port} -j ${ch}`)) {
       run(`iptables -t nat -I PREROUTING 1 -p ${p} --dport ${r.port} -j ${ch}`);
-      run(`iptables -t mangle -I PREROUTING 1 -p ${p} --dport ${r.port} -j CONNMARK --set-mark 0x${r.id}`);
+    }
+    /* 标记写到连接上（追加到 restore-mark 之后生效） */
+    if (!has(`iptables -t mangle -C PREROUTING -p ${p} --dport ${r.port} -j CONNMARK --set-mark 0x${r.id}`)) {
+      run(`iptables -t mangle -A PREROUTING -p ${p} --dport ${r.port} -j CONNMARK --set-mark 0x${r.id}`);
     }
   }
 
@@ -130,15 +142,15 @@ function applyEntry(r) {
   run(`iptables -N ${ch}`);
   run(`iptables -F ${ch}`);
   run(`iptables -A ${ch} -m conntrack --ctorigdstport ${r.port} -j ACCEPT`);
-  if (!exists(`iptables -C FORWARD -j ${ch}`)) run(`iptables -I FORWARD 1 -j ${ch}`);
+  if (!has(`iptables -C FORWARD -j ${ch}`)) run(`iptables -I FORWARD 1 -j ${ch}`);
 
   /* 限速：htb 类 + fw 过滤 */
   if (r.speed > 0) {
-    if (!exists(`tc class show dev ${IFACE} classid 1:${r.id}`)) {
-      run(`tc class add dev ${IFACE} parent 1: classid 1:${r.id} htb rate ${r.speed}mbit ceil ${r.speed}mbit burst 32k`);
+    if (!has(`tc class show dev ${IFACE} | grep -q '1:${CID(r.id)}'`)) {
+      run(`tc class add dev ${IFACE} parent 1: classid 1:${CID(r.id)} htb rate ${r.speed}mbit ceil ${r.speed}mbit burst 32k`);
     }
-    if (!exists(`tc filter show dev ${IFACE} parent 1: handle ${r.id}`)) {
-      run(`tc filter add dev ${IFACE} parent 1: protocol all handle ${r.id} fw classid 1:${r.id}`);
+    if (!has(`tc filter show dev ${IFACE} parent 1: | grep -q '1:${CID(r.id)}'`)) {
+      run(`tc filter add dev ${IFACE} parent 1: protocol all handle ${r.id} fw classid 1:${CID(r.id)}`);
     }
   }
 }
@@ -153,30 +165,30 @@ function applyRelay(r) {
   run(`iptables -t nat -A ${ch} -p ${proto} -j DNAT --to-destination ${target}`);
   if (r.protocol === 'both') run(`iptables -t nat -A ${ch} -p udp -j DNAT --to-destination ${target}`);
   for (const p of r.protocol === 'both' ? ['tcp', 'udp'] : [proto]) {
-    if (!exists(`iptables -t nat -C PREROUTING -p ${p} --dport ${r.port} -j ${ch}`)) {
+    if (!has(`iptables -t nat -C PREROUTING -p ${p} --dport ${r.port} -j ${ch}`)) {
       run(`iptables -t nat -I PREROUTING 1 -p ${p} --dport ${r.port} -j ${ch}`);
     }
   }
   run(`iptables -N ${ch}`);
   run(`iptables -F ${ch}`);
   run(`iptables -A ${ch} -j ACCEPT`);
-  if (!exists(`iptables -C FORWARD -j ${ch}`)) run(`iptables -I FORWARD 1 -j ${ch}`);
+  if (!has(`iptables -C FORWARD -j ${ch}`)) run(`iptables -I FORWARD 1 -j ${ch}`);
 }
 
 /* ---------------- 清理 ---------------- */
 function removeRule(id, port, kind) {
   const ch = kind === 'relay' ? RH(id) : CH(id);
-  for (const t of ['nat', 'filter']) {
-    for (const p of ['tcp', 'udp']) {
-      run(`iptables -t ${t} -D PREROUTING -p ${p} --dport ${port} -j ${ch}`);
-      run(`iptables -t mangle  -D PREROUTING -p ${p} --dport ${port} -j CONNMARK --set-mark 0x${id}`);
-    }
-    run(`iptables -D FORWARD -j ${ch}`);
-    run(`iptables -t ${t} -F ${ch}`);
-    run(`iptables -t ${t} -X ${ch}`);
+  for (const p of ['tcp', 'udp']) {
+    run(`iptables -t nat -D PREROUTING -p ${p} --dport ${port} -j ${ch}`);
+    run(`iptables -t mangle -D PREROUTING -p ${p} --dport ${port} -j CONNMARK --set-mark 0x${id}`);
   }
-  run(`tc class del dev ${IFACE} classid 1:${id}`);
+  run(`iptables -D FORWARD -j ${ch}`);
+  run(`iptables -t nat -F ${ch}`);
+  run(`iptables -t nat -X ${ch}`);
+  run(`iptables -F ${ch}`);
+  run(`iptables -X ${ch}`);
   run(`tc filter del dev ${IFACE} parent 1: handle ${id}`);
+  run(`tc class del dev ${IFACE} classid 1:${CID(id)}`);
 }
 
 function readBytes(id) {
@@ -194,10 +206,11 @@ function readBytes(id) {
 const applied = new Map();  // id -> {port, speed, kind}
 const relays = new Map();
 const simBytes = {};
+let globalReady = false;
 
 async function sync() {
   const cfg = await req('GET', `/api/v1/agent/config?token=${encodeURIComponent(TOKEN)}`);
-  ensureGlobal();
+  if (!globalReady) { ensureGlobal(); globalReady = true; }
 
   /* 入口规则 */
   const want = new Map(cfg.rules.map((r) => [Number(r.id), r]));
@@ -221,10 +234,10 @@ async function sync() {
   }
   for (const [id, r] of wantR) {
     const prev = relays.get(id);
-    if (!prev || prev.port !== r.port) {
+    if (!prev || prev.port !== r.port || prev.target !== `${r.target_addr}:${r.target_port}`) {
       if (prev) removeRule(id, prev.port, 'relay');
       applyRelay(r);
-      relays.set(id, { port: r.port });
+      relays.set(id, { port: r.port, target: `${r.target_addr}:${r.target_port}` });
       console.log(`[relay] #${id} :${r.port} -> ${r.target_addr}:${r.target_port}`);
     }
   }
@@ -253,7 +266,6 @@ async function report() {
   console.log(`NyanLike Agent ${VERSION}  系统=${os.platform()}  面板=${SERVER}  网卡=${IFACE}`);
   const hello = await req('POST', '/api/v1/agent/hello', { token: TOKEN, version: VERSION, os: os.platform() });
   console.log(`[hello] 设备组: ${hello.group.name}  类型: ${hello.group.role}  倍率: ${hello.group.multiplier}`);
-  ensureGlobal();
   await sync();
   let tick = 0;
   const syncEvery = Math.max(1, Math.round(30000 / INTERVAL));
