@@ -3,6 +3,9 @@
 module.exports = (api) => {
   const { db, on, ok, fail, now, trafficFactor, outDeviceIp, ruleSpeed } = api;
 
+  /* 账号路由也在这里挂上，避免改动主文件 */
+  require('./auth-routes')(api);
+
   const clientIp = (ctx) => (ctx.req.headers['x-real-ip'] || ctx.req.socket.remoteAddress || '').replace('::ffff:', '');
 
   on('POST', '/api/v1/agent/hello', (ctx) => {
