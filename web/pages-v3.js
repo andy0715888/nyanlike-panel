@@ -13,6 +13,19 @@
 .name-line{display:flex;align-items:center;justify-content:flex-start;gap:0;margin-bottom:6px}
 .name-line label{margin:0;min-width:88px}
 .w-rule{width:min(480px,100%)!important}
+.w-dev{width:min(560px,100%)!important}
+.row{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.row>label{margin:0;font-weight:600;white-space:nowrap;flex:none}
+.row .ctrl{margin-left:auto;width:min(250px,54%)}
+.input[disabled]{background:#f5f6f7;color:#a8abb2;cursor:not-allowed}
+.sw-lg{position:relative;display:inline-block;width:46px;height:26px;flex:none;cursor:pointer}
+.sw-lg input{position:absolute;opacity:0;width:0;height:0}
+.sw-lg i{display:block;width:46px;height:26px;border-radius:13px;background:#d5d8dd;transition:background .15s}
+.sw-lg i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s}
+.sw-lg input:checked+i{background:#1677ff}
+.sw-lg input:checked+i::after{transform:translateX(20px)}
+.ipt .x{display:flex;align-items:center;justify-content:center;width:38px;border:1px solid #dcdfe5;border-radius:0 6px 6px 0;background:#fff;color:#4e5969;cursor:pointer;font-size:15px}
+.ipt .x:hover{background:#f5f6f7}
 .tls-hint{color:#1677ff;font-size:13px;cursor:default}
 .sel{position:relative}
 .sel-box{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:6px 11px;border:1px solid #dcdfe5;border-radius:6px;background:#fff;cursor:pointer;font-size:14px;color:#1f2329}
@@ -53,16 +66,27 @@
     return data;
   };
 
-  /* 2. 节点状态：独立监控页 */
+  /* 2. 节点状态：独立监控页（新窗口打开，不覆盖当前面板） */
   NA_PAGES.nodes = function () {
-    location.href = '/tz2.html';
+    window.open('/tz2.html', '_blank');
     return '';
   };
 
+  /* 侧栏「节点状态」：新窗口打开监控页，不在当前窗口跳转 */
+  document.addEventListener('click', function (e) {
+    const el = e.target.closest('[data-act="nav"][data-id="nodes"]');
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    window.open('/tz2.html', '_blank');
+  }, true);
+
   function roleText(role) {
-    if (role === 'monitor') return '仅监听';
-    if (role === 'in_direct') return '入口(强制直出)';
+    if (role === 'monitor') return '仅监控';
+    if (role === 'in_direct') return '入口';
     if (role === 'in') return '入口';
+    if (role === 'chain') return '链式出口';
     return '出口';
   }
 
@@ -146,70 +170,88 @@
   }
 
   /* 5. 设备组编辑弹窗（完整字段，保存走 /form 与 /create 接口） */
+  const TYPE_OPTS = [['monitor', '仅监控'], ['in', '入口'], ['out', '出口'], ['chain', '链式出口']];
+  const HIDE_OPTS = [['none', '不隐藏'], ['non_admin', '对非管理员用户隐藏'], ['all', '对所有用户隐藏']];
+  const POL_OPTS = [['no', '禁止直接转发'], ['optional', '可选直接转发'], ['force', '强制直接转发']];
+  const q = (tip) => `<span class="q" title="${tip}">?</span>`;
+
   window.openDeviceGroupModal = function (g) {
     const role = g ? g.role : 'in';
-    const type = role === 'out' ? 'out' : role === 'monitor' ? 'monitor' : 'in';
+    const type = role === 'in_direct' ? 'in' : (TYPE_OPTS.some(([v]) => v === role) ? role : 'in');
     const policy = role === 'in_direct' ? 'force' : (g && g.direct_policy) || 'optional';
     const hide = (g && g.hide_probe) || 'none';
     const udp = g ? (Number(g.udp_smart) !== 0) : true;
-    openModal({
+
+    /* 新建：只填 名称 / 用户组 ID / 类型 / 在探针中隐藏 / 备注（nyaa 一致） */
+    const createBody = `
+      <div class="field"><label>名称</label><input class="input" name="name" value="" /></div>
+      <div class="field"><label>用户组 ID ${q('该设备组允许哪些用户组使用，多个用英文逗号分隔')}</label>
+        <input class="input" name="user_groups" value="" /></div>
+      <div class="field"><label>类型</label>
+        <select class="input" name="type"><option value=""></option>${TYPE_OPTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
+      </div>
+      <div class="row"><label>在探针中隐藏</label>
+        <div class="ctrl"><select class="input" name="hide_probe">${toOpts(HIDE_OPTS, hide)}</select></div>
+      </div>
+      <div class="field"><label>备注（仅管理员可见）</label><textarea class="input" name="note" rows="3"></textarea></div>`;
+
+    /* 编辑：完整字段，类型不可改（nyaa 一致） */
+    const editBody = () => `
+      <div class="field"><label>名称</label><input class="input" name="name" value="${esc(g.name)}" /></div>
+      <div class="field"><label>用户组 ID ${q('该设备组允许哪些用户组使用，多个用英文逗号分隔')}</label>
+        <input class="input" name="user_groups" value="${esc(g.user_groups || '')}" /></div>
+      <div class="field"><label>倍率</label>
+        <div class="ipt"><input class="input" name="multiplier" type="number" step="0.01" value="${Number(g.multiplier || 1).toFixed(2)}" /><span class="x" title="清空">×</span></div>
+      </div>
+      <div class="field"><label>类型</label>
+        <select class="input" name="type" disabled><option>${(TYPE_OPTS.find(([v]) => v === type) || TYPE_OPTS[1])[1]}</option></select>
+      </div>
+      <div class="field"><label>限制出口 ${q('允许作为出口的设备组，留空表示不限制')}</label>
+        <input class="input" name="restrict_out" value="${esc(g.restrict_out || '')}" /></div>
+      <div class="field"><label>连接地址 ${q('节点接入本面板用的地址，一行一个，可写 电信:xxx 这类备注')}</label>
+        <textarea class="input" name="connect_addr" rows="3">${esc(g.connect_addr || '')}</textarea></div>
+      <div class="field"><label>端口范围 ${q('该组规则可用的端口区间，例如 10000-60000')}</label>
+        <input class="input" name="port_range" value="${esc(g.port_range || '10000-60000')}" /></div>
+      <div class="row"><label>直接转发 / 入口直出策略 ${q('入口是否允许不走出口隧道、直接连目标')}</label>
+        <div class="ctrl"><select class="input" name="policy">${toOpts(POL_OPTS, policy)}</select></div>
+      </div>
+      <div class="row"><label>UDP 智能绑定（源进源出） ${q('UDP 流量尽量从同一入口进出，减少回程绕路')}</label>
+        <div class="ctrl" style="display:flex;justify-content:flex-end"><label class="sw-lg"><input type="checkbox" name="udp_smart" ${udp ? 'checked' : ''} /><i></i></label></div>
+      </div>
+      <div class="row"><label>在探针中隐藏</label>
+        <div class="ctrl"><select class="input" name="hide_probe">${toOpts(HIDE_OPTS, hide)}</select></div>
+      </div>
+      <div class="field"><label>备注（仅管理员可见）</label><textarea class="input" name="note" rows="2">${esc(g.note || '')}</textarea></div>`;
+
+    const closeDev = openModal({
       title: g ? `编辑设备组 ${g.name} (#${g.id})` : '添加设备组',
-      wide: true,
-      body: `
-        <div class="field"><label>名称</label><input class="input" name="name" value="${esc(g ? g.name : '')}" /></div>
-        <div class="field"><label>用户组 ID</label><input class="input" name="user_groups" value="${esc(g ? g.user_groups || '' : '')}" placeholder="1,3（多个用英文逗号分隔）" /></div>
-        <div class="inline-fields">
-          <div class="field"><label>倍率</label><input class="input" name="multiplier" type="number" step="0.01" value="${g ? g.multiplier : 1}" /></div>
-          <div class="field"><label>类型</label>
-            <select class="input" name="type">
-              <option value="in" ${type === 'in' ? 'selected' : ''}>入口</option>
-              <option value="out" ${type === 'out' ? 'selected' : ''}>出口</option>
-              <option value="monitor" ${type === 'monitor' ? 'selected' : ''}>仅监听</option>
-            </select>
-          </div>
-        </div>
-        <div class="field"><label>限制出口</label><input class="input" name="restrict_out" value="${esc(g ? g.restrict_out || '' : '')}" placeholder="留空表示不限制" /></div>
-        <div class="field"><label>连接地址</label><textarea class="input" name="connect_addr" rows="4" placeholder="每行一个地址，例如 电信:iepl.cta.example.top">${esc(g ? g.connect_addr || '' : '')}</textarea>
-          <div class="form-tip">多行填写，一行一个；仅入口/出口节点需要</div></div>
-        <div class="inline-fields">
-          <div class="field"><label>端口范围</label><input class="input" name="port_range" value="${esc(g ? g.port_range : '10000-60000')}" /></div>
-          <div class="field"><label>直接转发 / 出口直出策略</label>
-            <select class="input" name="policy">
-              <option value="no" ${policy === 'no' ? 'selected' : ''}>禁止直接转发</option>
-              <option value="optional" ${policy === 'optional' ? 'selected' : ''}>可选直接转发</option>
-              <option value="force" ${policy === 'force' ? 'selected' : ''}>强制直接转发</option>
-            </select>
-          </div>
-        </div>
-        <div class="inline-fields">
-          <div class="field"><label>UDP 智能绑定（源进源出）</label><label class="sw"><input type="checkbox" name="udp_smart" ${udp ? 'checked' : ''} /></label></div>
-          <div class="field"><label>在探针中隐藏</label>
-            <select class="input" name="hide_probe">
-              <option value="none" ${hide === 'none' ? 'selected' : ''}>不隐藏</option>
-              <option value="non_admin" ${hide === 'non_admin' ? 'selected' : ''}>对非管理员用户隐藏</option>
-              <option value="all" ${hide === 'all' ? 'selected' : ''}>对所有用户隐藏</option>
-            </select>
-          </div>
-        </div>
-        <div class="field"><label>备注（仅管理员可见）</label><textarea class="input" name="note" rows="2">${esc(g ? g.note || '' : '')}</textarea></div>
-        <div class="field"><label>排序</label><input class="input" name="sort" type="number" value="${g ? g.sort : 0}" /></div>`,
+      okText: '确定',
+      body: g ? editBody() : createBody,
       onOk: async (form) => {
         const fd = new FormData(form);
         const t = fd.get('type');
-        const pol = fd.get('policy');
+        const pol = fd.get('policy') || policy;
+        let newRole = role;
+        if (!g) {
+          if (!t) { toast('请选择类型', 'err'); return false; }
+          newRole = t === 'in' ? (pol === 'force' ? 'in_direct' : 'in') : t;
+        } else if (role === 'in' || role === 'in_direct') {
+          newRole = pol === 'force' ? 'in_direct' : 'in';
+        }
+        const multRaw = fd.get('multiplier');
         const body = {
-          name: fd.get('name'),
-          role: t === 'in' ? (pol === 'force' ? 'in_direct' : 'in') : t,
-          port_range: fd.get('port_range'),
-          multiplier: Number(fd.get('multiplier')),
-          sort: Number(fd.get('sort')),
-          note: fd.get('note'),
-          user_groups: fd.get('user_groups'),
-          connect_addr: fd.get('connect_addr'),
-          restrict_out: fd.get('restrict_out'),
+          name: String(fd.get('name') || '').trim() || '新节点',
+          role: newRole,
+          port_range: String(fd.get('port_range') || (g && g.port_range) || '10000-60000'),
+          multiplier: multRaw === null || multRaw === '' ? (g ? g.multiplier : 1) : Number(multRaw),
+          sort: g ? (g.sort || 0) : 0,
+          note: String(fd.get('note') || ''),
+          user_groups: String(fd.get('user_groups') || ''),
+          connect_addr: String(fd.get('connect_addr') || (g ? g.connect_addr : '') || ''),
+          restrict_out: String(fd.get('restrict_out') || ''),
           direct_policy: pol,
-          udp_smart: !!fd.get('udp_smart'),
-          hide_probe: fd.get('hide_probe'),
+          udp_smart: fd.get('udp_smart') !== null,
+          hide_probe: String(fd.get('hide_probe') || 'none'),
         };
         if (g) await api('/admin/devices/groups/' + g.id + '/form', { method: 'PUT', body });
         else await api('/admin/devices/groups/create', { method: 'POST', body });
@@ -217,7 +259,18 @@
         render();
       },
     });
+    const boxEl = document.querySelector('#modalWrap .modal');
+    if (boxEl) boxEl.classList.add('w-dev');
+    return closeDev;
   };
+
+  /* 倍率右侧「×」：清空当前值 */
+  document.addEventListener('click', function (e) {
+    const x = e.target.closest('.ipt .x');
+    if (!x) return;
+    const inp = x.parentNode.querySelector('input');
+    if (inp) { inp.value = ''; inp.focus(); }
+  }, true);
 
   NA_PAGES['admin/users'] = pageUsers;
   NA_PAGES['admin/devices'] = pageDevices;
