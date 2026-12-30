@@ -13,6 +13,7 @@
 const http = require('node:http');
 const https = require('node:https');
 const os = require('node:os');
+const fs = require('node:fs');
 const { execSync } = require('node:child_process');
 
 const argv = process.argv.slice(2);
@@ -26,7 +27,7 @@ const TOKEN = String(arg('token', process.env.PANEL_TOKEN || ''));
 const INTERVAL = Number(arg('interval', 15)) * 1000;
 const DRY = !!arg('dry-run', false) || process.platform === 'win32';
 const SIMULATE = !!arg('simulate', false);
-const VERSION = 'agent-20261230c';
+const VERSION = 'agent-20261231a';
 
 if (!SERVER || !TOKEN) {
   console.error('缺少参数：--server http://面板地址 --token 设备组密钥');
@@ -202,6 +203,112 @@ function readBytes(id) {
   return bytes;
 }
 
+/* 节点地区（国家码）：agent 侧查询一次，缓存 6 小时 */
+const geo = { region4: '', region6: '', at: 0 };
+function getJson(url, timeout = 5000) {
+  return new Promise((resolve) => {
+    let done = false;
+    const fin = (v) => { if (!done) { done = true; resolve(v); } };
+    try {
+      const u = new URL(url);
+      const lib = u.protocol === 'https:' ? https : http;
+      const req = lib.get(u, { timeout }, (res) => {
+        let buf = '';
+        res.on('data', (c) => (buf += c));
+        res.on('end', () => { try { fin(JSON.parse(buf)); } catch (e) { fin(null); } });
+      });
+      req.on('error', () => fin(null));
+      req.on('timeout', () => { req.destroy(); fin(null); });
+    } catch (e) { fin(null); }
+  });
+}
+async function refreshGeo(ip4, ip6) {
+  if (ip4) {
+    const j = await getJson(`http://ip-api.com/json/${encodeURIComponent(ip4)}?fields=status,countryCode`);
+    if (j && j.status === 'success' && j.countryCode) geo.region4 = j.countryCode;
+  }
+  if (ip6) {
+    const j = await getJson(`http://ip-api.com/json/${encodeURIComponent(ip6)}?fields=status,countryCode`);
+    if (j && j.status === 'success' && j.countryCode) geo.region6 = j.countryCode;
+  }
+  geo.at = Date.now();
+}
+
+const ipCache = { ip4: '', ip6: '', at: 0 };
+function refreshIps() {
+  const nowMs = Date.now();
+  if (nowMs - ipCache.at < 5 * 60 * 1000 && ipCache.ip4) return;
+  ipCache.ip4 = primaryIp(4);
+  ipCache.ip6 = primaryIp(6);
+  ipCache.at = nowMs;
+  if (nowMs - geo.at > 6 * 3600 * 1000) refreshGeo(ipCache.ip4, ipCache.ip6).catch(() => {});
+}
+
+/* ---------------- 监控指标 ---------------- */
+let lastCpuSample = null;
+function cpuPct() {
+  try {
+    const line = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0].trim().split(/\s+/).slice(1).map(Number);
+    const idle = (line[3] || 0) + (line[4] || 0);
+    const total = line.reduce((a, b) => a + (b || 0), 0);
+    const prev = lastCpuSample;
+    lastCpuSample = { idle, total };
+    if (!prev) return 0;
+    const dt = total - prev.total;
+    if (dt <= 0) return 0;
+    return Math.max(0, Math.min(100, (1 - (idle - prev.idle) / dt) * 100));
+  } catch (e) { return 0; }
+}
+function memPct() {
+  try {
+    const txt = fs.readFileSync('/proc/meminfo', 'utf8');
+    const total = Number((txt.match(/MemTotal:\s+(\d+)/) || [])[1] || 0);
+    const avail = Number((txt.match(/MemAvailable:\s+(\d+)/) || [])[1] || 0);
+    if (!total || !avail) return 0;
+    return Math.max(0, Math.min(100, ((total - avail) / total) * 100));
+  } catch (e) { return 0; }
+}
+function diskPct() {
+  try {
+    if (typeof fs.statfsSync !== 'function') return 0;
+    const st = fs.statfsSync('/');
+    const total = Number(st.blocks || 0);
+    const avail = Number(st.bavail || 0);
+    if (!total) return 0;
+    return Math.max(0, Math.min(100, ((total - avail) / total) * 100));
+  } catch (e) { return 0; }
+}
+function primaryIp(v) {
+  if (process.platform !== 'linux' || DRY) return '';
+  try {
+    return execSync(`ip -${v} -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1`)
+      .toString().trim();
+  } catch (e) { return ''; }
+}
+function netBytes() {
+  if (process.platform !== 'linux') return { up: 0, down: 0 };
+  try {
+    for (const line of fs.readFileSync('/proc/net/dev', 'utf8').split('\n')) {
+      const idx = line.indexOf(':');
+      if (idx < 0) continue;
+      if (line.slice(0, idx).trim() !== IFACE) continue;
+      const f = line.slice(idx + 1).trim().split(/\s+/).map(Number);
+      return { down: f[0] || 0, up: f[8] || 0 };
+    }
+  } catch (e) {}
+  return { up: 0, down: 0 };
+}
+function collectMetrics() {
+  const net = netBytes();
+  return {
+    cpu: cpuPct(), mem: memPct(), disk: diskPct(), uptime: Math.round(os.uptime()),
+    ip4: ipCache.ip4, ip6: ipCache.ip6,
+    region4: geo.region4, region6: geo.region6,
+    net_up: net.up, net_down: net.down,
+    version: VERSION, os: os.platform(),
+  };
+}
+
 /* ---------------- 主循环 ---------------- */
 const applied = new Map();  // id -> {port, speed, kind}
 const relays = new Map();
@@ -267,6 +374,7 @@ async function report() {
   const hello = await req('POST', '/api/v1/agent/hello', { token: TOKEN, version: VERSION, os: os.platform() });
   console.log(`[hello] 设备组: ${hello.group.name}  类型: ${hello.group.role}  倍率: ${hello.group.multiplier}`);
   await sync();
+  refreshIps();
   let tick = 0;
   const syncEvery = Math.max(1, Math.round(30000 / INTERVAL));
   const loop = setInterval(async () => {
@@ -274,7 +382,8 @@ async function report() {
       tick++;
       if (tick % syncEvery === 0) await sync();
       await report();
-      await req('POST', '/api/v1/agent/heartbeat', { token: TOKEN }).catch(() => {});
+      refreshIps();
+      await req('POST', '/api/v1/agent/heartbeat', { token: TOKEN, metrics: collectMetrics() }).catch(() => {});
     } catch (e) {
       console.error('[loop]', e.message);
     }
