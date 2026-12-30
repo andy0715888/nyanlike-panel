@@ -24,21 +24,35 @@ if ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then
 fi
 
 if ! command -v node >/dev/null 2>&1; then
-  info "未检测到 Node.js，自动安装 20.x"
+  info "未检测到 Node.js，自动安装 22.x（面板使用 node:sqlite，需要 22.5+）"
   if command -v apt-get >/dev/null 2>&1; then
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null 2>&1 || true
     apt-get install -y nodejs >/dev/null 2>&1 || true
   elif command -v dnf >/dev/null 2>&1; then
-    curl -fsSL https://rpm.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - >/dev/null 2>&1 || true
     dnf install -y nodejs >/dev/null 2>&1 || true
   elif command -v yum >/dev/null 2>&1; then
-    curl -fsSL https://rpm.nodesource.com/setup_20.x | bash - >/dev/null 2>&1 || true
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - >/dev/null 2>&1 || true
     yum install -y nodejs >/dev/null 2>&1 || true
   fi
 fi
 if ! command -v node >/dev/null 2>&1; then
-  warn "Node.js 安装失败，请手动安装 18+ 后重跑本脚本"
+  warn "Node.js 安装失败，请手动安装 22+ 后重跑本脚本"
   exit 1
+fi
+NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+if [[ "${NODE_MAJOR:-0}" -lt 22 ]]; then
+  warn "当前 Node 版本 $(node -v) 过低，面板需要 22.5+（node:sqlite）；正在升级"
+  if command -v apt-get >/dev/null 2>&1; then
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null 2>&1 || true
+    apt-get install -y nodejs >/dev/null 2>&1 || true
+  elif command -v dnf >/dev/null 2>&1; then
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - >/dev/null 2>&1 || true
+    dnf install -y nodejs >/dev/null 2>&1 || true
+  elif command -v yum >/dev/null 2>&1; then
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - >/dev/null 2>&1 || true
+    yum install -y nodejs >/dev/null 2>&1 || true
+  fi
 fi
 info "Node 版本: $(node -v)"
 
