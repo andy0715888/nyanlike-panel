@@ -1,7 +1,7 @@
 'use strict';
-/* 账号路由：登录 / 注册 / 游客站点信息 / 用户信息 / 改密码 */
+/* 账号路由：登录 / 注册 / 游客站点信息 / 用户信息 / 改密码 / 用户端规则列表 */
 module.exports = (api) => {
-  const { db, on, ok, fail, now, rnd, hashPw, publicUser, siteAll, siteGet, siteSet, DAY, GB } = api;
+  const { db, on, ok, fail, now, rnd, hashPw, publicUser, siteAll, siteGet, DAY, GB } = api;
 
   const SESSION_TTL = 7 * DAY;
 
@@ -48,12 +48,13 @@ module.exports = (api) => {
     if (!/^[A-Za-z0-9_-]{3,20}$/.test(name)) return fail(ctx.res, '用户名需为 3-20 位字母、数字或下划线');
     if (pw.length < 6) return fail(ctx.res, '密码至少 6 位');
     if (!siteGet('allow_register', true)) return fail(ctx.res, '本站暂未开放注册，请联系管理员');
-    if (siteGet('invite_only', false) && !String(b.invite || '').trim()) return fail(ctx.res, '本站仅限邀请注册，请填写邀请码');
+    const invite = String(b.invite || '').trim();
+    if (siteGet('invite_only', false) && !invite) return fail(ctx.res, '本站仅限邀请注册，请填写邀请码');
     if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) return fail(ctx.res, '用户名已存在');
 
     let inviter = null;
-    if (String(b.invite || '').trim()) {
-      inviter = db.prepare('SELECT * FROM users WHERE invite_code = ?').get(String(b.invite).trim());
+    if (invite) {
+      inviter = db.prepare('SELECT * FROM users WHERE invite_code = ?').get(invite);
       if (!inviter) return fail(ctx.res, '邀请码无效');
     }
 
@@ -74,7 +75,7 @@ module.exports = (api) => {
         .run(inviter.id, info.lastInsertRowid, reward, now());
       if (reward > 0) db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(reward, inviter.id);
     }
-    ok(ctx.res, { id: info.lastInsertRowid, invite_code: db.prepare('SELECT invite_code FROM users WHERE id = ?').get(info.lastInsertRowid).invite_code });
+    ok(ctx.res, { id: info.lastInsertRowid });
   });
 
   on('GET', '/api/v1/user/info', (ctx) => {
@@ -90,5 +91,35 @@ module.exports = (api) => {
     if (np.length < 6) return fail(ctx.res, '新密码至少 6 位');
     db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPw(np), ctx.user.id);
     ok(ctx.res, {});
+  });
+
+  /* 用户端规则列表（含分组/出口/在线设备数/账号限速） */
+  on('GET', '/api/v1/user/rules', (ctx) => {
+    if (!ctx.user) return fail(ctx.res, '请先登录', 401);
+    const u = ctx.user;
+    const rows = db.prepare(`SELECT r.*, g.name group_name, g.multiplier, og.name out_group_name
+      FROM rules r
+      LEFT JOIN device_groups g ON g.id = r.group_id
+      LEFT JOIN device_groups og ON og.id = r.out_group_id
+      WHERE r.user_id = ? ORDER BY r.sort, r.id`).all(u.id);
+    const online = (gid) => db.prepare('SELECT COUNT(*) c FROM devices WHERE group_id = ? AND last_seen > ?')
+      .get(gid, now() - 60000).c;
+    const list = rows.map((r) => ({
+      id: r.id, name: r.name || ('规则#' + r.id), tag: r.tag || '', status: r.status,
+      group_id: r.group_id, group_name: r.group_name || '-', multiplier: r.multiplier || 1,
+      port: r.port, target: `${r.target_addr}:${r.target_port}`,
+      target_addr: r.target_addr, target_port: r.target_port, protocol: r.protocol,
+      out_group_id: r.out_group_id || 0, out_group_name: r.out_group_name || '',
+      relay_port: r.relay_port || 0, speed_mbps: r.speed_mbps || 0,
+      used_bytes: r.used_bytes || 0, device_count: online(r.group_id),
+    }));
+    const groups = db.prepare('SELECT id, name, role, multiplier FROM device_groups ORDER BY sort, id').all();
+    ok(ctx.res, {
+      list, groups,
+      stats: {
+        traffic_used: u.traffic_used, traffic_total: u.traffic_total, expired_at: u.expired_at,
+        rule_count: list.length, max_rules: u.max_rules, speed_mbps: u.speed_mbps || 0,
+      },
+    });
   });
 };
