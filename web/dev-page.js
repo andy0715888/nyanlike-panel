@@ -8,7 +8,7 @@
   'use strict';
   if (window.__nyDevPage) return;
   window.__nyDevPage = true;
-  var V = 'v20261231g2';
+  var V = 'v20261231g3';
 
   /* ---------- 图标（16x16，与 nyaa 同风格） ---------- */
   var I = {
@@ -31,12 +31,14 @@
     if (n >= 1024) return (n / 1024).toFixed(2) + ' KiB';
     return n + ' B';
   }
+  function token() {
+    try { return localStorage.getItem('nl_token') || ''; } catch (e) { return ''; }
+  }
   function api(path, opt) {
-    if (typeof window.api === 'function') return window.api(path, opt);
-    return fetch('/api/v1' + path, Object.assign({
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-    }, opt || {})).then(function (r) { return r.json(); }).then(function (j) {
+    var o = Object.assign({ credentials: 'include', headers: { 'Content-Type': 'application/json' } }, opt || {});
+    var tk = token();
+    if (tk) o.headers = Object.assign({}, o.headers, { Authorization: 'Bearer ' + tk });
+    return fetch('/api/v1' + path, o).then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.code) throw new Error(j.message || '请求失败');
       return j ? (j.data === undefined ? j : j.data) : j;
     });
@@ -154,6 +156,7 @@
       state.rows = list;
       window.__devGroups = list;
       var body = root.querySelector('#nyDevBody');
+      if (!body) return;
       body.innerHTML = list.length ? list.map(rowHtml).join('') : '<tr><td colspan="11"><div class="empty-state">暂无设备组</div></td></tr>';
       var total = 0, online = 0;
       list.forEach(function (g) { total += Number(g.total || 0); online += Number(g.online || 0); });
