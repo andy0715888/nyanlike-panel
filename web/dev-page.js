@@ -1,23 +1,34 @@
 'use strict';
 /* dev-page：设备组管理页强化（纯前端，不动后端接口）
-   1) 排序列 6 点手柄：鼠标按住可上下拖动排序，松手写回 sort
-   2) 连接地址多行时显示「N 个地址」，点击弹出地址列表（nyaa 同款）
-   3) 操作列固定在表格右侧，四个按钮始终可见 */
+   1) 表格按视口宽度铺满（table-layout: fixed + 列宽百分比），11 列改 10 列：备注并到名称下方小字，操作列 4 个按钮常驻右侧可见
+   2) 排序列 6 点手柄：鼠标按住可上下拖动排序，松手写回 sort
+   3) 连接地址多行时显示「N 个地址」，点击弹出地址列表（nyaa 同款，底部只有「知道了」） */
 
 (function () {
   const CSS = `
-.dev-table .tb td:last-child,.dev-table .tb th:last-child{position:sticky;right:0;background:#fff;box-shadow:-10px 0 10px -10px rgba(0,0,0,.25);white-space:nowrap;z-index:2}
+.dev-table .table-wrap{overflow-x:auto}
+.dev-table table.tb{table-layout:fixed;width:100%;min-width:0}
+.dev-table .tb th,.dev-table .tb td{padding-left:8px;padding-right:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev-table .tb th:nth-child(1),.dev-table .tb td:nth-child(1){width:34px}
+.dev-table .tb th:nth-child(2),.dev-table .tb td:nth-child(2){width:30px}
+.dev-table .tb th:nth-child(3),.dev-table .tb td:nth-child(3){width:26%}
+.dev-table .tb th:nth-child(4),.dev-table .tb td:nth-child(4){width:9%}
+.dev-table .tb th:nth-child(5),.dev-table .tb td:nth-child(5){width:8%}
+.dev-table .tb th:nth-child(6),.dev-table .tb td:nth-child(6){width:19%}
+.dev-table .tb th:nth-child(7),.dev-table .tb td:nth-child(7){width:6%}
+.dev-table .tb th:nth-child(8),.dev-table .tb td:nth-child(8){width:10%}
+.dev-table .tb th:nth-child(9),.dev-table .tb td:nth-child(9){width:8%}
+.dev-table .tb th:last-child,.dev-table .tb td:last-child{width:140px;white-space:nowrap;position:sticky;right:0;background:#fff;box-shadow:-10px 0 10px -10px rgba(0,0,0,.22);z-index:2}
 body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{background:#1e1e1e}
-.dev-table .tb td.note-cell{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tb td.drag-cell{cursor:grab;color:#b8bcc4;text-align:center;width:36px;user-select:none}
+.dev-table .tb td .sub{margin-top:2px;font-size:11px;color:#8c8c8c;overflow:hidden;text-overflow:ellipsis}
+.tb td.drag-cell{cursor:grab;color:#b8bcc4;text-align:center;width:30px;user-select:none;padding-left:0;padding-right:0}
 .tb td.drag-cell:active{cursor:grabbing}
-.tb tr.dragging{background:#eef4ff!important;opacity:.75}
+.tb tr.dragging{background:#eef4ff!important;opacity:.72}
 .tb tr.drag-over{box-shadow:inset 0 2px 0 #1677ff}
 .addr-link{color:#1677ff;cursor:pointer}
 .addr-link:hover{text-decoration:underline}
 .addr-list{font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:1.95;max-height:60vh;overflow:auto}
 .addr-list .sep{color:#8c8c8c}
-.dev-addr{max-width:220px}
 `;
   const st = document.createElement('style');
   st.textContent = CSS;
@@ -34,7 +45,7 @@ body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{ba
       const parts = [];
       if (c.protocol) parts.push('协议 ' + c.protocol);
       if (c.direct_policy != null) parts.push('直出策略 ' + c.direct_policy);
-      if (c.udp_smart_bind != null) parts.push('UDP智能 ' + (c.udp_smart_bind ? '开' : '关'));
+      if (c.udp_smart_bind != null) parts.push('UDP ' + (c.udp_smart_bind ? '开' : '关'));
       if (Array.isArray(c.chain)) parts.push('链式 ' + c.chain.length + ' 级');
       if (c.connect_type) parts.push('连接 ' + c.connect_type);
       return parts.join(' · ');
@@ -76,19 +87,19 @@ body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{ba
       const addrCell = lines.length > 1
         ? `<a class="addr-link" data-act="dev-addrs" data-id="${g.id}">${lines.length} 个地址</a>`
         : esc(lines[0] || '-');
+      const note = noteText(g);
       return `<tr data-gid="${g.id}">
-      <td style="width:40px"><input type="checkbox" /></td>
+      <td><input type="checkbox" /></td>
       <td class="drag-cell" title="按住上下拖动排序">${ico('drag')}</td>
-      <td>${esc(g.name)} <span class="muted">(#${g.id})</span></td>
+      <td>${esc(g.name)} <span class="muted">(#${g.id})</span>${note ? `<div class="sub" title="${esc(note)}">${esc(note)}</div>` : ''}</td>
       <td class="num">${esc(g.user_groups || '-')}</td>
       <td>${roleText(g.role)}</td>
-      <td class="muted dev-addr">${addrCell}</td>
+      <td class="muted">${addrCell}</td>
       <td class="num">${g.multiplier}</td>
       <td class="num">${fmtGB(g.used_bytes)}</td>
       <td class="num"><span class="badge-dot ${g.online ? 'on' : ''}"></span>${g.online}</td>
-      <td class="muted note-cell" title="${esc(g.note || '')}">${esc(noteText(g))}</td>
       <td>
-        ${btnIcon('camera', '对接', 'device-cmd', g.id, 'btn-sm')}
+        ${iconBtn('camera', 'device-cmd', g.id, '对接命令')}
         ${iconBtn('key', 'regen-token', g.id, '重置密钥')}
         ${iconBtn('edit', 'edit-device-group', g.id, '编辑')}
         ${iconBtn('trash', 'del-device-group', g.id, '删除', 'danger')}
@@ -104,7 +115,7 @@ body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{ba
         ${chip('全部', 'todo', '', true)}
         ${chip('未分组 (' + state.deviceGroups.length + ')', 'todo', 'none', false)}
       </div>
-      <div class="dev-table">${tb(['', '排序', '名称', '用户组 ID', '类型', '连接地址', '倍率', '已用流量', '在线设备', '备注', '操作'], rows)}</div>`)}`;
+      <div class="dev-table">${tb(['', '排序', '名称', '用户组 ID', '类型', '连接地址', '倍率', '已用流量', '在线', '操作'], rows)}</div>`)}`;
   }
   NA_PAGES['admin/devices'] = pageDevices;
 
