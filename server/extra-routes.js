@@ -1,6 +1,6 @@
 'use strict';
-/* 补充接口：nyaa「管理 > 推送通知」与「管理 > 邀请记录」对应的数据来源，
-   另含设备组拖拽排序的保存接口。由 ws-routes.js 末尾 require 进来，避免改动 server.js 的路由注册表。 */
+/* 补充接口：nyaa「管理 > 推送通知」与「管理 > 邀请记录」对应的数据来源。
+   由 ws-routes.js 末尾 require 进来，避免改动 server.js 的路由注册表。 */
 
 module.exports = (api) => {
   const { db, on, ok, fail, now } = api;
@@ -85,5 +85,51 @@ module.exports = (api) => {
       FROM invites i LEFT JOIN users a ON a.id = i.inviter_id LEFT JOIN users b ON b.id = i.invitee_id
       ORDER BY i.id DESC LIMIT 500`).all();
     ok(ctx.res, { list: rows });
+  });
+
+  /* ===== TLS 入站（站点级） =====
+     site 表 key=tls_entry，值形如 {"enabled":true,"domain":"*.example.com","port":443,"mode":"acme"}
+     规则页「TLS 入站: 未开启」点开就是这个面板；管理员可改，普通用户只读。 */
+  const TLS_KEY = 'tls_entry';
+  const readTls = () => {
+    const row = db.prepare('SELECT value FROM site WHERE key = ?').get(TLS_KEY);
+    let cfg = {};
+    try { cfg = JSON.parse((row && row.value) || '{}') || {}; } catch (e) { cfg = {}; }
+    return {
+      enabled: !!cfg.enabled,
+      domain: String(cfg.domain || ''),
+      port: Number(cfg.port || 443),
+      mode: cfg.mode === 'manual' ? 'manual' : 'acme',
+      note: String(cfg.note || ''),
+    };
+  };
+
+  on('GET', '/api/v1/user/tls-entry', (ctx) => {
+    if (!ctx.user) return fail(ctx.res, '请先登录', 401);
+    ok(ctx.res, Object.assign(readTls(), { is_admin: isAdmin(ctx) }));
+  });
+
+  on('GET', '/api/v1/admin/tls-entry', (ctx) => {
+    if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
+    ok(ctx.res, Object.assign(readTls(), { is_admin: true }));
+  });
+
+  on('PUT', '/api/v1/admin/tls-entry', (ctx) => {
+    if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
+    const b = ctx.body || {};
+    const cur = readTls();
+    const domain = b.domain === undefined ? cur.domain : String(b.domain || '').trim();
+    const enabled = b.enabled === undefined ? cur.enabled : !!Number(b.enabled) || b.enabled === true;
+    if (enabled && !domain) return fail(ctx.res, '启用 TLS 入站需要先填入口域名');
+    const next = {
+      enabled,
+      domain,
+      port: Math.max(1, Math.min(65535, Number(b.port === undefined ? cur.port : b.port) || 443)),
+      mode: (b.mode === undefined ? cur.mode : b.mode) === 'manual' ? 'manual' : 'acme',
+      note: b.note === undefined ? cur.note : String(b.note || ''),
+    };
+    db.prepare('INSERT INTO site(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+      .run(TLS_KEY, JSON.stringify(next));
+    ok(ctx.res, next);
   });
 };
