@@ -104,7 +104,7 @@ module.exports = (api) => {
   on('GET', '/api/v1/user/rules', (ctx) => {
     if (!ctx.user) return fail(ctx.res, '请先登录', 401);
     const u = ctx.user;
-    const rows = db.prepare(`SELECT r.*, g.name group_name, g.multiplier, og.name out_group_name
+    const rows = db.prepare(`SELECT r.*, g.name group_name, g.multiplier, g.connect_addr, og.name out_group_name
       FROM rules r
       LEFT JOIN device_groups g ON g.id = r.group_id
       LEFT JOIN device_groups og ON og.id = r.out_group_id
@@ -116,6 +116,7 @@ module.exports = (api) => {
       group_id: r.group_id, group_name: r.group_name || '-', multiplier: r.multiplier || 1,
       port: r.port, target: `${r.target_addr}:${r.target_port}`,
       target_addr: r.target_addr, target_port: r.target_port, protocol: r.protocol,
+      connect_addr: r.connect_addr || '',
       out_group_id: r.out_group_id || 0, out_group_name: r.out_group_name || '',
       relay_port: r.relay_port || 0, speed_mbps: r.speed_mbps || 0,
       used_bytes: r.used_bytes || 0, device_count: online(r.group_id),
