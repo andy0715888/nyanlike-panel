@@ -12,6 +12,7 @@
 
 const http = require('node:http');
 const https = require('node:https');
+const net = require('node:net');
 const os = require('node:os');
 const fs = require('node:fs');
 const { execSync } = require('node:child_process');
@@ -27,7 +28,7 @@ const TOKEN = String(arg('token', process.env.PANEL_TOKEN || ''));
 const INTERVAL = Number(arg('interval', 15)) * 1000;
 const DRY = !!arg('dry-run', false) || process.platform === 'win32';
 const SIMULATE = !!arg('simulate', false);
-const VERSION = 'agent-20261231a';
+const VERSION = 'agent-20261231b';
 
 if (!SERVER || !TOKEN) {
   console.error('缺少参数：--server http://面板地址 --token 设备组密钥');
@@ -35,7 +36,7 @@ if (!SERVER || !TOKEN) {
 }
 
 /* ---------------- HTTP ---------------- */
-function req(method, p, body) {
+function req(method, p, body, timeoutMs) {
   return new Promise((resolve, reject) => {
     const u = new URL(SERVER + p);
     const lib = u.protocol === 'https:' ? https : http;
@@ -43,7 +44,7 @@ function req(method, p, body) {
     const r = lib.request(u, {
       method,
       headers: Object.assign({ 'Content-Type': 'application/json' }, data ? { 'Content-Length': Buffer.byteLength(data) } : {}),
-      timeout: 15000,
+      timeout: Number(timeoutMs) || 15000,
     }, (res) => {
       let buf = '';
       res.on('data', (c) => (buf += c));
@@ -309,6 +310,66 @@ function collectMetrics() {
   };
 }
 
+/* ---------------- 诊断：真实 TCP connect（与 nyaa 一致，节点侧实测） ---------------- */
+function tcpPing(addr, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    const s = String(addr || '').trim();
+    const i = s.lastIndexOf(':');
+    if (i <= 0) return resolve({ addr: s, ok: false, ms: -1, err: '地址无效' });
+    const host = s.slice(0, i).replace(/^\[|\]$/g, '');
+    const port = Number(s.slice(i + 1));
+    if (!host || !port) return resolve({ addr: s, ok: false, ms: -1, err: '地址无效' });
+    const t0 = Date.now();
+    let done = false;
+    const sock = new net.Socket();
+    const fin = (okFlag, err) => {
+      if (done) return;
+      done = true;
+      const ms = Date.now() - t0;
+      try { sock.destroy(); } catch (e) {}
+      resolve({ addr: s, ok: okFlag, ms: okFlag ? ms : -1, err: okFlag ? '' : String(err || '') });
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once('connect', () => fin(true));
+    sock.once('timeout', () => fin(false, '超时'));
+    sock.once('error', (e) => fin(false, (e && (e.code || e.message)) || '连接失败'));
+    try { sock.connect(port, host); } catch (e) { fin(false, e.message); }
+  });
+}
+
+async function runDiagTask(task) {
+  const targets = Array.isArray(task.targets) ? task.targets : [];
+  const queue = targets.slice();
+  const out = [];
+  const workerCount = Math.max(1, Math.min(8, queue.length));
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    for (;;) {
+      const a = queue.shift();
+      if (a === undefined) return;
+      out.push(await tcpPing(a));
+    }
+  }));
+  const byAddr = new Map(out.map((r) => [r.addr, r]));
+  return targets.map((a) => byAddr.get(a) || { addr: a, ok: false, ms: -1, err: '未执行' });
+}
+
+/* 长轮询领任务：面板有诊断需求时立即返回，否则最多挂 wait 秒 */
+async function taskLoop() {
+  for (;;) {
+    try {
+      const d = await req('GET', `/api/v1/agent/task?token=${encodeURIComponent(TOKEN)}&wait=20`, null, 30000);
+      if (d && d.task) {
+        const results = await runDiagTask(d.task);
+        await req('POST', '/api/v1/agent/diag', { token: TOKEN, task_id: d.task.id, results });
+        console.log(`[diag] 任务 #${d.task.id} ${d.task.kind}: `
+          + results.map((r) => `${r.addr}=${r.ok ? r.ms + 'ms' : (r.err || 'fail')}`).join(' '));
+      }
+    } catch (e) {
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+
 /* ---------------- 主循环 ---------------- */
 const applied = new Map();  // id -> {port, speed, kind}
 const relays = new Map();
@@ -375,6 +436,8 @@ async function report() {
   console.log(`[hello] 设备组: ${hello.group.name}  类型: ${hello.group.role}  倍率: ${hello.group.multiplier}`);
   await sync();
   refreshIps();
+  /* 诊断任务通道（真实 TCP connect 回传耗时），与上报循环并行 */
+  taskLoop().catch((e) => console.error('[task]', e.message));
   let tick = 0;
   const syncEvery = Math.max(1, Math.round(30000 / INTERVAL));
   const loop = setInterval(async () => {
