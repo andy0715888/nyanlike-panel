@@ -251,8 +251,11 @@ module.exports = (api) => {
   });
   on('DELETE', '/api/v1/admin/devices/groups/:id', (ctx) => {
     if (!adminOnly(ctx)) return;
-    db.prepare('DELETE FROM device_groups WHERE id = ?').run(Number(ctx.params.id));
-    db.prepare('DELETE FROM rules WHERE group_id = ?').run(Number(ctx.params.id));
+    const gid = Number(ctx.params.id);
+    db.prepare('DELETE FROM device_groups WHERE id = ?').run(gid);
+    db.prepare('DELETE FROM rules WHERE group_id = ?').run(gid);
+    /* 一并清掉该组的节点记录，避免删组后设备列表里留下永远离线的幽灵行 */
+    db.prepare('DELETE FROM devices WHERE group_id = ?').run(gid);
     ok(ctx.res, {});
   });
 
