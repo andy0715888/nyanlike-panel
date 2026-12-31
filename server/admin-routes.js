@@ -7,6 +7,12 @@ module.exports = (api) => {
   /* 用户端路由也在这里挂上，保持 server.js 简洁 */
   require('./user-routes')(api);
 
+  /* 启动时清理指向已删除设备组的孤儿设备（删组或导入旧库后残留，会以“离线”幽灵行混进设备列表） */
+  try {
+    const pr = db.prepare('DELETE FROM devices WHERE group_id NOT IN (SELECT id FROM device_groups)').run();
+    if (pr && pr.changes) console.log(`已清理孤儿设备 ${pr.changes} 台`);
+  } catch (e) { console.error('[devices prune]', e.message); }
+
   function adminOnly(ctx) {
     if (!ctx.user || ctx.user.role !== 'admin') { fail(ctx.res, '无权限', 403); return false; }
     return true;
