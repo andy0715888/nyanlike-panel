@@ -6,7 +6,7 @@
      1) 我的订单       —— 去掉「用户」列（用户侧参考站没有），补「手动记账 / 删除选中」
      2) 管理邀请记录   —— 标题、8 列表头（含选择列）、行删除与批量删除
      3) 转发规则       —— 工具栏补「管理分组」按钮（与参考站位置一致）
-     4) 用户管理       —— 筛选面板左对齐列头、宽度不超出列宽
+     4) 用户管理       —— 筛选面板左对齐列头、宽度跟随列宽不压跳列、白底圆角阴影
    ============================================================ */
 (function () {
   if (typeof NA_PAGES === 'undefined') return;
@@ -15,8 +15,42 @@
 
   /* 筛选面板挂 body 上，宽度按列宽算好的；强制 border-box，免得内边距把它撑宽压到隔壁列 */
   const styleFix = document.createElement('style');
-  styleFix.textContent = '.ut-panel{box-sizing:border-box!important}.ut-panel input{box-sizing:border-box!important}';
+  styleFix.textContent = '.ut-panel{box-sizing:border-box!important;background:#fff!important;border:1px solid #e5e7eb!important;border-radius:8px!important;box-shadow:0 8px 24px rgba(16,24,40,.14)!important;padding:8px!important}'
+    + '.ut-panel input{box-sizing:border-box!important}'
+    + '.ut-panel-foot{display:flex!important;justify-content:flex-end!important;gap:6px!important;flex-wrap:nowrap!important;margin-top:6px!important}';
   document.head.appendChild(styleFix);
+
+  /* 面板宽度跟随列宽、左边缘与列头对齐（nyaa 的筛选条就是这样贴住列头，不压隔壁列） */
+  function fixPanelWidth() {
+    const panels = Array.prototype.slice.call(document.querySelectorAll('.ut-panel'));
+    panels.forEach((p) => {
+      if (p.dataset.fxW) return;
+      const inp = p.querySelector('input');
+      const key = inp && (inp.dataset.utInput || '');
+      const th = key ? document.querySelector('#view thead th[data-ut-th="' + key + '"]') : null;
+      if (!th) {
+        p.dataset.fxW = '1';
+        p.style.maxWidth = '260px';
+        return;
+      }
+      const r = th.getBoundingClientRect();
+      const w = Math.max(140, Math.min(260, Math.round(r.width)));
+      p.dataset.fxW = '1';
+      p.style.width = w + 'px';
+      p.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - w - 12))) + 'px';
+      if (inp) {
+        inp.style.width = (w - 18) + 'px';
+        inp.style.boxSizing = 'border-box';
+      }
+      Array.prototype.forEach.call(p.querySelectorAll('.ut-panel-foot .btn'), (b) => {
+        b.style.padding = '0 8px';
+        b.style.height = '26px';
+      });
+    });
+  }
+  new MutationObserver(() => { try { fixPanelWidth(); } catch (e) {} })
+    .observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', () => setTimeout(fixPanelWidth, 0), true);
 
   /* ---------------- 我的订单 ---------------- */
   async function pageOrders() {
