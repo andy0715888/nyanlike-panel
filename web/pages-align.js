@@ -2,8 +2,12 @@
 /* ============================================================
    页面补齐层（对照参考站逐页核对后的差异）
    本文件最后加载，直接改写 NA_PAGES 里的页面，避免动 nyaa.js 大文件。
-   已对齐：主页 / 商城 / 兑换码 / 我的订单 / 管理订单 / 管理邀请记录 /
-          转发规则工具栏 / 用户管理筛选与显示列 / 设备组分组行
+   目前已对齐：
+     1) 我的订单       —— 去掉「用户」列（用户侧参考站没有），补「手动记账 / 删除选中」
+     2) 管理邀请记录   —— 标题、8 列表头（含选择列）、行删除与批量删除
+     3) 个人中心       —— 用户信息 12 行 + 账户设置（自动续费/重置密码）+ 邀请注册 + 邀请注册链接
+     4) 用户组弹窗     —— 只有「名称」一项，按钮「确定」
+     5) 主页公告       —— 按 HTML 渲染
    ============================================================ */
 (function () {
   if (typeof NA_PAGES === 'undefined') return;
@@ -17,13 +21,36 @@
     + '.ut-panel-foot{display:flex!important;justify-content:flex-end!important;gap:6px!important;flex-wrap:nowrap!important;margin-top:6px!important}';
   document.head.appendChild(styleFix);
 
-  /* 「显示列」下拉：参考站是竖排一列（每行一个勾选框 + 标签） */
+  /* 「显示列」下拉：参考站是竖排一列（每行一个勾选框 + 标签），不是横向挤成一团 */
   styleFix.textContent += '.ut-panel[data-ut-panel="cols"]{display:block!important;width:176px!important;max-width:176px!important;padding:6px 0!important}'
     + '.ut-panel[data-ut-panel="cols"] label{display:flex!important;align-items:center!important;gap:8px!important;height:34px!important;padding:0 12px!important;font-size:14px!important;line-height:34px!important;color:rgba(0,0,0,.88)!important;cursor:pointer!important;white-space:nowrap!important}'
     + '.ut-panel[data-ut-panel="cols"] label:hover{background:#f5f7fa!important}'
     + '.ut-panel[data-ut-panel="cols"] input[type="checkbox"]{width:16px!important;height:16px!important;margin:0!important;flex:0 0 auto!important}';
 
-  /* 设备组页分组行：一整排（不换行）+ 横向滚动条 */
+  /* 个人中心 / 通用控件：与参考站一致的间距、图标框、勾选框尺寸 */
+  styleFix.textContent += '#view .ny-info-row{display:flex;align-items:center;gap:12px;min-height:38px;font-size:14px}'
+    + '#view .ny-info-lb{flex:0 0 auto;min-width:96px;font-weight:600;color:rgba(0,0,0,.88)}'
+    + '#view .ny-info-vl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:rgba(0,0,0,.65)}'
+    + '#view .ny-info-row .btn{height:28px;padding:0 10px;font-size:13px}'
+    + '#view .ny-set-title{font-size:16px;font-weight:600;color:rgba(0,0,0,.88);margin:0 0 6px}'
+    + '#view .ny-set-desc{font-size:14px;color:rgba(0,0,0,.65);border-left:3px solid #e5e7eb;padding-left:10px;line-height:1.9;margin:0 0 12px}'
+    + '#view .ny-switch{position:relative;display:inline-block;width:44px;height:22px;margin:2px 0 0}'
+    + '#view .ny-switch input{opacity:0;width:0;height:0}'
+    + '#view .ny-switch span{position:absolute;inset:0;background:#d9d9d9;border-radius:22px;transition:.2s;cursor:pointer}'
+    + '#view .ny-switch span::after{content:"";position:absolute;width:18px;height:18px;left:2px;top:2px;background:#fff;border-radius:50%;transition:.2s}'
+    + '#view .ny-switch input:checked + span{background:#1677ff}'
+    + '#view .ny-switch input:checked + span::after{transform:translateX(22px)}'
+    + '#view .ny-pw-form .input{display:block;width:100%;max-width:680px;height:40px;margin:0 0 12px}'
+    + '#view .ny-inv-link{font-size:14px;background:#fafafa;border:1px solid #f0f0f0;border-radius:6px;padding:10px 12px;word-break:break-all}'
+    + '#view .btn-danger{background:#ff4d4f!important;border-color:#ff4d4f!important;color:#fff!important}'
+    + '#view .icon-btn{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #e5e7eb;border-radius:6px;background:#fff;color:rgba(0,0,0,.65);cursor:pointer;margin-right:6px;padding:0}'
+    + '#view .icon-btn:hover{border-color:#1677ff;color:#1677ff}'
+    + '#view .icon-btn.danger:hover{border-color:#ff4d4f;color:#ff4d4f}'
+    + '#view input[type="checkbox"]{width:18px!important;height:18px!important;cursor:pointer}'
+    + '#view .notice-html img{max-width:100%}'
+    + '#view .notice-html a{color:#1677ff}';
+
+  /* 设备组页的分组行：参考站是一整排（不换行）+ 横向滚动条，且只列有机器的组 */
   styleFix.textContent += '#view .ny-grp-row{flex-wrap:nowrap!important;align-items:center!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:thin!important}'
     + '#view .ny-grp-row::-webkit-scrollbar{height:8px!important}'
     + '#view .ny-grp-row::-webkit-scrollbar-thumb{background:#d0d5dd!important;border-radius:4px!important}'
@@ -31,7 +58,7 @@
     + '#view .ny-pill:hover{border-color:#1677ff!important;color:#1677ff!important}'
     + '#view .ny-pill.on:hover{color:#fff!important}';
 
-  /* 设备组页分组行：常显、只留有机器的组、前面补「分组」标签 */
+  /* 设备组页分组行：常显、去掉 0 台机器的空组、前面补「分组」标签 */
   function fixDevGroups() {
     const box = document.getElementById('nyDevGrp');
     if (!box) return;
@@ -49,7 +76,7 @@
     }
   }
 
-  /* 筛选面板宽度跟随列宽、左边缘与列头对齐 */
+  /* 面板宽度跟随列宽、左边缘与列头对齐（nyaa 的筛选条就是这样贴住列头，不压隔壁列） */
   function fixPanelWidth() {
     const panels = Array.prototype.slice.call(document.querySelectorAll('.ut-panel'));
     panels.forEach((p) => {
@@ -147,10 +174,60 @@
         <div>当前账号: ${esc(u.username)} · ${esc(u.group_name || '未分组')}</div>
         <div>套餐到期: ${fmtTime(u.expired_at)}</div>
         <div class="muted">计费模式：${s.traffic_mode === 'both' ? '双向计费' : s.traffic_mode === 'one_way' ? '仅取单向' : '双向折半（近似单向）'}</div>
-      </div>`)}
-      ${card('站点公告', `<div style="line-height:2;white-space:pre-wrap">${esc(s.notice || '暂无公告')}</div>`)}`;
+      </div>`) }
+      ${card('站点公告', `<div class="notice-html" style="line-height:2">${s.notice || '暂无公告'}</div>`)}`;
   }
   NA_PAGES.home = pageHome;
+
+  /* ---------------- 个人中心（参考站：用户信息 12 行 + 账户设置 + 邀请注册 + 邀请注册链接） ---------------- */
+  function infoRow(label, value) {
+    return `<div class="ny-info-row"><span class="ny-info-lb">${label}</span><span class="ny-info-vl">${value}</span></div>`;
+  }
+  async function pageProfile() {
+    const u = state.user;
+    let inv = { list: [], total_reward: 0, invite_code: u.invite_code || '' };
+    try { inv = await api('/user/invites'); } catch (e) {}
+    const code = esc(inv.invite_code || u.invite_code || '-');
+    const link = location.origin + '/#/register?code=' + encodeURIComponent(inv.invite_code || u.invite_code || '');
+    return `${card('用户信息', `
+      ${infoRow('用户名', esc(u.username))}
+      ${infoRow('用户类型', u.role === 'admin' ? '管理员' : '普通用户')}
+      ${infoRow('用户组', esc(u.group_name || '未分组'))}
+      ${infoRow('套餐', esc(u.package_name || '无'))}
+      ${infoRow('套餐失效', fmtTime(u.expired_at))}
+      ${infoRow('续费价格', `${fmtMoney(u.package_price || 0)} ${btnIcon('refresh', '立即续费', 'todo')}`)}
+      ${infoRow('流量', `${fmtGB(u.traffic_used)} / ${u.traffic_total ? fmtGB(u.traffic_total) : '不限'}`)}
+      ${infoRow('最大规则数', u.max_rules)}
+      ${infoRow('IP 限制', u.ip_limit || 0)}
+      ${infoRow('钱包余额', `${fmtMoney(u.balance)} ${btnIcon('wallet', '充值', 'todo')}`)}
+      ${infoRow('Telegram 关联', `${esc(u.telegram || '未关联')} ${btnIcon('link', '关联', 'todo')} ${btnIcon('trash', '取消关联', 'todo', null, 'danger')}`)}
+      ${infoRow('推送信息', btnIcon('gear', '设置', 'todo'))}`)}
+    ${card('账户设置', `
+      <div class="ny-set-title">自动续费</div>
+      <div class="ny-set-desc">如果您的套餐临近到期，或者流量用完，系统将自动续费。请保证余额充足，否则会续费失败。</div>
+      <label class="ny-switch"><input type="checkbox" data-act="auto-renew" /><span></span></label>
+      <div class="ny-set-title" style="margin-top:22px">重置密码</div>
+      <div class="ny-set-desc">如果您的密码已泄漏，可以在这里重置。重置操作会强制下线您在其他地方的登录。</div>
+      <form data-form="password2" class="ny-pw-form">
+        <input class="input" name="old_password" type="password" placeholder="当前密码" required />
+        <input class="input" name="new_password" type="password" placeholder="新密码，留空随机生成。" />
+        <input class="input" name="confirm_password" type="password" placeholder="确认新密码" />
+        <button class="btn btn-danger" type="submit">重置密码</button>
+      </form>`)}
+    ${card('邀请注册', `
+      ${infoRow('邀请人数', String(inv.list ? inv.list.length : 0))}
+      ${infoRow('累计奖励', fmtMoney(inv.total_reward || 0))}
+      ${infoRow('我的邀请码', `<code>${code}</code>`)}
+      ${infoRow('可用余额', `${fmtMoney(u.balance)} ${btnIcon('money', '划转余额', 'todo')}`)}`)}
+    ${card('邀请注册链接', `
+      <div class="ny-inv-link"><code>${esc(link)}</code></div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        ${btnIcon('copy', '复制链接', 'copy-inv-link')}
+        ${btnIcon('refresh', '重置邀请码', 'todo')}
+        ${btnIcon('inbox', '查看邀请记录', 'todo')}
+      </div>`)}`;
+  }
+  NA_PAGES.profile = pageProfile;
 
   /* ---------------- 兑换码管理（参考站 5 列，无「操作」列） ---------------- */
   async function pageAdminRedeem() {
@@ -256,7 +333,74 @@
     } catch (err) { toast((err && err.message) || '删除失败'); }
   }, true);
 
+  /* ---------------- 用户组弹窗：参考站只有「名称」一项 ---------------- */
+  document.addEventListener('click', async (e) => {
+    const el = e.target.closest('[data-act="edit-group"],[data-act="add-group"]');
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const isEdit = el.dataset.act === 'edit-group';
+    const g = isEdit ? (state.adminGroups || []).find((x) => x.id === Number(el.dataset.id)) : null;
+    openModal({
+      title: isEdit ? ('编辑用户组 ' + (g ? g.name : '') + ' (#' + (g ? g.id : '') + ')') : '添加用户组',
+      okText: '确定',
+      body: '<div class="field"><label>名称</label><input class="input" name="name" value="' + (g ? esc(g.name) : '') + '" placeholder="请输入名称" /></div>',
+      onOk: async (form) => {
+        const name = String(new FormData(form).get('name') || '').trim();
+        if (!name) { toast('请输入名称'); return false; }
+        if (g) await api('/admin/groups/' + g.id, { method: 'PUT', body: { name: name, sort: g.sort, max_rules: g.max_rules, multiplier: g.multiplier } });
+        else await api('/admin/groups', { method: 'POST', body: { name: name } });
+        toast('已保存');
+        render();
+      },
+    });
+  }, true);
+
+  /* ---------------- 重置密码：当前密码 / 新密码（留空随机生成） / 确认新密码 ---------------- */
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest('form[data-form="password2"]');
+    if (!f) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const fd = new FormData(f);
+    const oldPw = String(fd.get('old_password') || '');
+    let newPw = String(fd.get('new_password') || '');
+    const cf = String(fd.get('confirm_password') || '');
+    if (!oldPw) { toast('请输入当前密码'); return; }
+    if (newPw && cf && newPw !== cf) { toast('两次输入的新密码不一致'); return; }
+    if (newPw && newPw.length < 6) { toast('新密码至少 6 位'); return; }
+    const rand = !newPw;
+    if (rand) {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+      newPw = Array.from({ length: 12 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    }
+    try {
+      await api('/user/password', { method: 'POST', body: { old_password: oldPw, new_password: newPw } });
+      toast(rand ? ('新密码：' + newPw + '（已复制）') : '密码已重置');
+      if (rand && navigator.clipboard) navigator.clipboard.writeText(newPw).catch(() => {});
+      f.reset();
+    } catch (err) { toast((err && err.message) || '重置失败'); }
+  }, true);
+
+  /* ---------------- 邀请链接复制 ---------------- */
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act="copy-inv-link"]');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const code = document.querySelector('#view .ny-inv-link code');
+    const txt = code ? code.textContent : '';
+    if (!txt) return;
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('已复制邀请链接')).catch(() => toast('复制失败，请手动选中'));
+    else toast('请手动复制');
+  }, true);
+
   /* ---------------- 转发规则：工具栏补「管理分组」 ---------------- */
+  /* 参考站把「管理分组」放在顶部工具栏（搜索/刷新/统计数据 之后），
+     这里在它渲染完把按钮补进同一个 toolbar，点击复用现成的 manage-groups 行为。 */
   function patchRulesToolbar() {
     if (!/^#\/?rules/.test(location.hash || '')) return;
     const cards = Array.prototype.slice.call(document.querySelectorAll('#view .card'));
@@ -265,6 +409,7 @@
       return h && /我的转发规则/.test(h.innerText || '');
     })[0];
     if (!card) return;
+    /* 统计条里原本也有一个「管理分组」标签，和工具栏按钮重复，去掉它的点击语义 */
     const dupTag = card.querySelector('.inline-stats [data-act="manage-groups"]');
     if (dupTag) {
       dupTag.removeAttribute('data-act');
