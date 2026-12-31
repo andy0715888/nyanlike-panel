@@ -132,4 +132,14 @@ module.exports = (api) => {
       .run(TLS_KEY, JSON.stringify(next));
     ok(ctx.res, next);
   });
+
+  /* 管理端：强制用户下线（清空该用户所有会话） */
+  on('POST', '/api/v1/admin/users/:id/kick', (ctx) => {
+    if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
+    const id = Number(ctx.params.id);
+    const u = db.prepare('SELECT id,username FROM users WHERE id = ?').get(id);
+    if (!u) return fail(ctx.res, '用户不存在', 404);
+    const r = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+    ok(ctx.res, { username: u.username, removed: Number(r.changes || 0) });
+  });
 };
