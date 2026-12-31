@@ -8,7 +8,7 @@
   'use strict';
   if (window.__nyDevPage) return;
   window.__nyDevPage = true;
-  var V = 'v20261231g3';
+  var V = 'v20270101a';
 
   /* ---------- 图标（16x16，与 nyaa 同风格） ---------- */
   var I = {
@@ -100,17 +100,30 @@
     '.ny-addr-line{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:2}' +
     '.ny-addr-link{border:0;background:transparent;color:#1677ff;cursor:pointer;font-size:12px;padding:0 2px}' +
     '.ny-ell{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}' +
+    '.ny-grp-row{display:flex;gap:8px;flex-wrap:wrap;padding:0 0 12px}' +
+    '.ny-pill{border:1px solid #e5e7eb;background:#fff;border-radius:6px;padding:3px 10px;font-size:13px;color:rgba(0,0,0,.88);cursor:pointer;line-height:20px}' +
+    '.ny-pill.on{background:#1677ff;border-color:#1677ff;color:#fff}' +
+    '.ny-grp-item{display:flex;justify-content:space-between;gap:16px;padding:8px 10px;border-bottom:1px solid #f0f0f0;font-size:14px;cursor:pointer}' +
+    '.ny-grp-item:hover{background:#f5f7fa}' +
     '</style>';
 
-  var state = { rows: [] };
+  var state = { rows: [], grp: '' };
+
+  function grpIds(g) {
+    return String(g.user_groups || '').split(/[,\s]+/).filter(function (s) { return s; });
+  }
 
   function pageHtml() {
-    return CSS + '<div class="card"><div class="card-h"><h2>设备组管理（站点管理员）</h2></div>' +
+    return CSS + '<div class="card"><div class="card-h"><h2>设备组管理 (站点管理员)</h2></div>' +
       '<div class="card-toolbar">' +
       '<button class="btn" data-ny="add">' + svg('<path d="M8 3.2v9.6M3.2 8h9.6"/>') + ' 添加设备组</button>' +
+      '<button class="btn" data-ny="clear">' + svg('<path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M4.6 4.5l.7 8.5h5.4l.7-8.5"/>') + ' 清空流量</button>' +
+      '<button class="btn" data-ny="grp">' + svg('<path d="M3 4h4M3 8h10M3 12h7"/>') + ' 分组</button>' +
       '<button class="btn" data-ny="reload">' + svg('<path d="M12.6 8a4.6 4.6 0 11-1.6-3.4"/><path d="M12.8 2.6v2.8h-2.8"/>') + ' 刷新</button>' +
+      '<button class="btn" data-ny="manage">' + svg('<path d="M2.6 4h10.8M2.6 8h10.8M2.6 12h10.8"/>') + ' 管理分组</button>' +
       '<span class="muted" id="nyDevSum">加载中…</span>' +
       '</div>' +
+      '<div class="ny-grp-row" id="nyDevGrp" style="display:none"></div>' +
       '<div class="table-wrap"><table class="tb"><colgroup>' +
       '<col style="width:40px"><col style="width:38px"><col style="width:18%"><col style="width:8%"><col style="width:10%">' +
       '<col style="width:18%"><col style="width:5%"><col style="width:8%"><col style="width:7%"><col style="width:9%"><col style="width:228px">' +
@@ -150,14 +163,46 @@
     return null;
   }
 
+  function visibleRows() {
+    return state.rows.filter(function (g) {
+      if (!state.grp) return true;
+      var ids = grpIds(g);
+      if (state.grp === '__none') return ids.length === 0;
+      return ids.indexOf(state.grp) >= 0;
+    });
+  }
+
+  function renderPills(root) {
+    var box = root.querySelector('#nyDevGrp');
+    if (!box) return;
+    var vals = [], seen = {};
+    state.rows.forEach(function (g) {
+      grpIds(g).forEach(function (id) { if (!seen[id]) { seen[id] = 1; vals.push(id); } });
+    });
+    vals.sort(function (a, b) { return Number(a) - Number(b); });
+    var none = state.rows.filter(function (g) { return grpIds(g).length === 0; }).length;
+    var html = '<button class="ny-pill' + (state.grp === '' ? ' on' : '') + '" data-ny="pick" data-k="">全部 (' + state.rows.length + ')</button>';
+    if (none) html += '<button class="ny-pill' + (state.grp === '__none' ? ' on' : '') + '" data-ny="pick" data-k="__none">未分组 (' + none + ')</button>';
+    vals.forEach(function (v) {
+      var n = state.rows.filter(function (g) { return grpIds(g).indexOf(v) >= 0; }).length;
+      html += '<button class="ny-pill' + (state.grp === v ? ' on' : '') + '" data-ny="pick" data-k="' + esc(v) + '">用户组 ' + esc(v) + ' (' + n + ')</button>';
+    });
+    box.innerHTML = html;
+  }
+
+  function renderBody(root) {
+    var body = root.querySelector('#nyDevBody');
+    var list = visibleRows();
+    body.innerHTML = list.length ? list.map(rowHtml).join('') : '<tr><td colspan="11"><div class="empty-state">该分组下暂无设备组</div></td></tr>';
+  }
+
   function load(root) {
     api('/admin/devices').then(function (d) {
       var list = (d && (d.list || d.groups)) || [];
       state.rows = list;
       window.__devGroups = list;
-      var body = root.querySelector('#nyDevBody');
-      if (!body) return;
-      body.innerHTML = list.length ? list.map(rowHtml).join('') : '<tr><td colspan="11"><div class="empty-state">暂无设备组</div></td></tr>';
+      renderPills(root);
+      renderBody(root);
       var total = 0, online = 0;
       list.forEach(function (g) { total += Number(g.total || 0); online += Number(g.online || 0); });
       var sum = root.querySelector('#nyDevSum');
@@ -165,6 +210,38 @@
     }).catch(function (e) {
       var sum = root.querySelector('#nyDevSum');
       if (sum) sum.textContent = '加载失败：' + ((e && e.message) || '');
+    });
+  }
+
+  function openManageGroups(root) {
+    var vals = [], seen = {};
+    state.rows.forEach(function (g) {
+      grpIds(g).forEach(function (id) { if (!seen[id]) { seen[id] = 1; vals.push(id); } });
+    });
+    vals.sort(function (a, b) { return Number(a) - Number(b); });
+    var none = state.rows.filter(function (g) { return grpIds(g).length === 0; });
+    var rowsHtml = '';
+    if (none.length) {
+      rowsHtml += '<div class="ny-grp-item" data-ny="pick" data-k="__none"><span>未分组</span><span class="muted">' + none.length + ' 个设备组</span></div>';
+    }
+    vals.forEach(function (v) {
+      var n = state.rows.filter(function (g) { return grpIds(g).indexOf(v) >= 0; }).length;
+      rowsHtml += '<div class="ny-grp-item" data-ny="pick" data-k="' + esc(v) + '"><span>用户组 ' + esc(v) + '</span><span class="muted">' + n + ' 个设备组</span></div>';
+    });
+    var box = modal('管理分组', '<div class="muted" style="margin-bottom:8px">设备组的分组来自「用户组 ID」，点一行即可按该分组过滤列表。</div>' +
+      '<div style="border:1px solid #f0f0f0;border-radius:6px;overflow:hidden">' + (rowsHtml || '<div class="ny-grp-item"><span>暂无分组</span></div>') + '</div>', [{ text: '关闭' }]);
+    box.addEventListener('click', function (e) {
+      var it = e.target.closest('[data-ny="pick"]');
+      if (!it) return;
+      state.grp = it.getAttribute('data-k');
+      var ov = box.parentElement;
+      if (ov && ov.classList.contains('ny-ov')) ov.remove();
+      var grpBox = root.querySelector('#nyDevGrp');
+      if (grpBox) grpBox.style.display = 'flex';
+      renderPills(root);
+      renderBody(root);
+      var gb = root.querySelector('[data-ny="grp"]');
+      if (gb) gb.classList.add('primary');
     });
   }
 
@@ -345,6 +422,45 @@
       }
       var re = e.target.closest('[data-ny="reload"]');
       if (re) { e.preventDefault(); e.stopPropagation(); load(root); return; }
+      var clr = e.target.closest('[data-ny="clear"]');
+      if (clr) {
+        e.preventDefault(); e.stopPropagation();
+        if (!window.confirm('确定清空全部设备组的已用流量？该操作会把所有规则计费清零。')) return;
+        api('/admin/clear-traffic', { method: 'POST', body: {} })
+          .then(function (d) {
+            toast('已清空 ' + ((d && d.cleared) || 0) + ' 条规则的流量');
+            load(root);
+          })
+          .catch(function (err) { toast((err && err.message) || '清空失败'); });
+        return;
+      }
+      var grpBtn = e.target.closest('[data-ny="grp"]');
+      if (grpBtn) {
+        e.preventDefault(); e.stopPropagation();
+        var gb = root.querySelector('#nyDevGrp');
+        if (!gb) return;
+        if (gb.style.display === 'none') {
+          gb.style.display = 'flex';
+          renderPills(root);
+          grpBtn.classList.add('primary');
+        } else {
+          gb.style.display = 'none';
+          state.grp = '';
+          renderBody(root);
+          grpBtn.classList.remove('primary');
+        }
+        return;
+      }
+      var mg = e.target.closest('[data-ny="manage"]');
+      if (mg) { e.preventDefault(); e.stopPropagation(); openManageGroups(root); return; }
+      var pick = e.target.closest('[data-ny="pick"]');
+      if (pick) {
+        e.preventDefault(); e.stopPropagation();
+        state.grp = pick.getAttribute('data-k') || '';
+        renderPills(root);
+        renderBody(root);
+        return;
+      }
       var t = e.target.closest('[data-ny]');
       if (!t) return;
       var act = t.getAttribute('data-ny');

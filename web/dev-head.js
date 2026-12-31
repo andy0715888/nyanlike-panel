@@ -4,10 +4,14 @@
 
 (function () {
   function paint() {
+    /* 只在设备组页生效：用户管理/规则等表格参考站没有这一格，别乱加 */
+    if (!/device/i.test(location.hash || '')) return;
     const t = document.querySelector('#view table');
     if (!t) return;
     const hr = t.querySelector('thead tr');
     if (!hr) return;
+    const h = (t.querySelector('thead') || {}).innerText || '';
+    if (!/设备|分组/.test(h)) return;
     const first = hr.children[0];
     if (!first || first.dataset.dhDone === '1') return;
     first.dataset.dhDone = '1';
