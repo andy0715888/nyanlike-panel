@@ -85,6 +85,17 @@ rm -rf "$ROOT/server" "$ROOT/web" "$ROOT/agent" "$ROOT/tools"
 cp -r "$SRC/server" "$SRC/web" "$SRC/agent" "$ROOT/"
 cp -r "$SRC/tools" "$ROOT/" 2>/dev/null || true
 cp "$SRC/web/tz2.html" "$ROOT/tz2.html" 2>/dev/null || true
+# 旧版节点状态页：仓库没有 tz.html 时由 tz2.html 生成（无 WebSocket 推送，5 秒轮询，隐藏分组筛选）
+if [[ -f "$SRC/web/tz.html" ]]; then
+  cp "$SRC/web/tz.html" "$ROOT/web/tz.html"
+else
+  sed -e 's|<title>节点状态 - NyanLike 转发面板</title>|<title>节点状态 (旧) - NyanLike 转发面板</title>|' \
+      -e '/^  connectWs();$/d' \
+      -e 's|  }, 2000);|  }, 5000);|' \
+      -e 's|<div class="card filter" id="filter">|<div class="card filter" id="filter" style="display:none">|' \
+      "$SRC/web/tz2.html" > "$ROOT/web/tz.html"
+fi
+cp "$ROOT/web/tz.html" "$ROOT/tz.html" 2>/dev/null || true
 cp "$SRC/deploy.sh" "$ROOT/deploy.sh" 2>/dev/null || true
 cp "$SRC/README.md" "$ROOT/README.md" 2>/dev/null || true
 if [[ -d "$TMP/db-backup" ]]; then
