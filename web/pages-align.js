@@ -3,10 +3,12 @@
    页面补齐层（对照参考站逐页核对后的差异）
    本文件最后加载，直接改写 NA_PAGES 里的页面，避免动 nyaa.js 大文件。
    目前已对齐：
-     1) 我的订单       —— 去掉「用户」列（用户侧参考站没有），补「手动记账 / 删除选中」
-     2) 管理邀请记录   —— 标题、8 列表头（含选择列）、行删除与批量删除
-     3) 转发规则       —— 工具栏补「管理分组」按钮（与参考站位置一致）
-     4) 用户管理       —— 筛选面板左对齐列头、宽度跟随列宽不压跳列、白底圆角阴影
+     1) 主页           —— 两张「站点公告」卡（与参考站一致）
+     2) 兑换码管理     —— 5 列：''/序号/代码/套餐/折扣比例/剩余次数，无「操作」列
+     3) 我的订单       —— 去掉「用户」列（用户侧参考站没有），补「手动记账 / 删除选中」
+     4) 管理邀请记录   —— 标题、8 列表头（含选择列）、行删除与批量删除
+     5) 转发规则       —— 工具栏补「管理分组」按钮（与参考站位置一致）
+     6) 用户管理       —— 筛选面板左对齐列头、宽度跟随列宽不压跳列、白底圆角阴影
    ============================================================ */
 (function () {
   if (typeof NA_PAGES === 'undefined') return;
@@ -52,6 +54,39 @@
     .observe(document.body, { childList: true, subtree: true });
   document.addEventListener('click', () => setTimeout(fixPanelWidth, 0), true);
 
+  /* ---------------- 主页（参考站是两张「站点公告」卡） ---------------- */
+  async function pageHome() {
+    const u = state.user, s = state.site;
+    return `${card('站点公告', `
+      <h3 style="margin:0 0 18px;font-size:20px;font-weight:600">${esc(s.name)}</h3>
+      <div style="line-height:2.2">
+        <div>nyanlike 面板版本: ${esc(s.version || '20261230')}</div>
+        <div>当前账号: ${esc(u.username)} · ${esc(u.group_name || '未分组')}</div>
+        <div>套餐到期: ${fmtTime(u.expired_at)}</div>
+        <div class="muted">计费模式：${s.traffic_mode === 'both' ? '双向计费' : s.traffic_mode === 'one_way' ? '仅取单向' : '双向折半（近似单向）'}</div>
+      </div>`)}
+      ${card('站点公告', `<div style="line-height:2;white-space:pre-wrap">${esc(s.notice || '暂无公告')}</div>`)}`;
+  }
+  NA_PAGES.home = pageHome;
+
+  /* ---------------- 兑换码管理（参考站 5 列，无「操作」列） ---------------- */
+  async function pageAdminRedeem() {
+    const data = await api('/admin/redeem');
+    const list = (data && data.list) || [];
+    const rows = list.length ? list.map((r, i) => `<tr>
+      <td><input type="checkbox" data-rdm="${r.id}" /></td>
+      <td class="num">${i + 1}</td>
+      <td><code>${esc(r.code)}</code></td>
+      <td>流量 ${r.traffic_gb || 0} GiB / ${r.days || 0} 天 / 余额 ${Number(r.balance || 0).toFixed(2)} 元</td>
+      <td class="num">1</td>
+      <td class="num">${r.used_by ? 0 : 1}</td></tr>`).join('')
+      : `<tr><td colspan="6">${emptyState('暂无数据', 'ticket')}</td></tr>`;
+    return card('兑换码管理',
+      tb(['', '序号', '代码', '套餐', '折扣比例', '剩余次数'], rows),
+      btnIcon('plus', '批量添加兑换码', 'add-redeem') + btnIcon('trash', '删除选中', 'rdm-del-sel'));
+  }
+  NA_PAGES['admin/redeem'] = pageAdminRedeem;
+
   /* ---------------- 我的订单 ---------------- */
   async function pageOrders() {
     const data = await api('/user/orders');
@@ -93,12 +128,24 @@
 
   /* ---------------- 交互：行删除 / 批量删除 ---------------- */
   document.addEventListener('click', async (e) => {
-    const el = e.target.closest('[data-act="del-inv"],[data-act="inv-del-sel"],[data-act="order-del-sel"]');
+    const el = e.target.closest('[data-act="del-inv"],[data-act="inv-del-sel"],[data-act="order-del-sel"],[data-act="rdm-del-sel"]');
     if (!el) return;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
     const act = el.dataset.act;
+
+    if (act === 'rdm-del-sel') {
+      const ids = Array.prototype.map.call(document.querySelectorAll('input[data-rdm]:checked'), (c) => Number(c.dataset.rdm));
+      if (!ids.length) { toast('请先勾选要删除的兑换码'); return; }
+      if (!window.confirm('确定删除选中的 ' + ids.length + ' 个兑换码？')) return;
+      try {
+        for (const id of ids) await api('/admin/redeem/' + id, { method: 'DELETE' });
+        toast('已删除 ' + ids.length + ' 个');
+        render();
+      } catch (err) { toast((err && err.message) || '删除失败'); }
+      return;
+    }
 
     if (act === 'order-del-sel') {
       toast('请先勾选要删除的订单');
