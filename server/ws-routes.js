@@ -10,6 +10,7 @@ const OP_PING = 0x9;
 const OP_PONG = 0xa;
 
 function encodeFrame(payload, opcode) {
+  if (opcode == null) opcode = OP_TEXT; /* 漏传 opcode 会变成 0x80（FIN=1 + continuation），浏览器报 unexpected continuation frame */
   const len = payload.length;
   let head;
   if (len < 126) {
@@ -49,7 +50,7 @@ module.exports = (api) => {
   function write(c, buf) {
     try { c.sock.write(buf); } catch (e) { drop(c); }
   }
-  function pushJson(c, obj) { write(c, encodeFrame(Buffer.from(JSON.stringify(obj)))); }
+  function pushJson(c, obj) { write(c, encodeFrame(Buffer.from(JSON.stringify(obj)), OP_TEXT)); }
 
   /* 浏览器只会发 close/ping，这里做最小解析 */
   function onClientData(c, buf) {
@@ -103,7 +104,7 @@ module.exports = (api) => {
     try { snap = JSON.stringify({ type: 'monitor', data: api.monitorBuild() }); } catch (e) { return; }
     if (snap === lastPayload) return;
     lastPayload = snap;
-    const buf = encodeFrame(Buffer.from(snap));
+    const buf = encodeFrame(Buffer.from(snap), OP_TEXT);
     for (const c of clients) write(c, buf);
   }, 2000).unref();
 
