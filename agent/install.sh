@@ -79,6 +79,15 @@ fi
 
 mkdir -p /opt/nyanlike-agent
 curl -fsSL "$SERVER/agent/agent.js" -o /opt/nyanlike-agent/agent.js
+curl -fsSL "$SERVER/agent/tunnel.js" -o /opt/nyanlike-agent/tunnel.js
+curl -fsSL "$SERVER/agent/tunneld.js" -o /opt/nyanlike-agent/tunneld.js
+
+# TLS 隧道需要 openssl 生成自签证书
+if ! command -v openssl >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then apt-get install -y openssl >/dev/null 2>&1 || true; fi
+  if command -v dnf >/dev/null 2>&1; then dnf install -y openssl >/dev/null 2>&1 || true; fi
+  if command -v yum >/dev/null 2>&1; then yum install -y openssl >/dev/null 2>&1 || true; fi
+fi
 
 echo "[+] 开放内核转发"
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
@@ -102,8 +111,28 @@ LimitNOFILE=65535
 WantedBy=multi-user.target
 EOF
 
+cat > /etc/systemd/system/nyanlike-tunnel.service <<EOF
+[Unit]
+Description=NyanLike Tunnel Daemon (A+B)
+After=network-online.target nyanlike-agent.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/nyanlike-agent
+ExecStart=$(command -v node) /opt/nyanlike-agent/tunneld.js --server $SERVER --token $TOKEN
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 systemctl daemon-reload
 systemctl enable --now nyanlike-agent >/dev/null 2>&1 || systemctl restart nyanlike-agent
+systemctl enable --now nyanlike-tunnel >/dev/null 2>&1 || systemctl restart nyanlike-tunnel
 sleep 1
-systemctl --no-pager --full status nyanlike-agent | head -n 20 || true
-echo "对接完成：节点会在数秒内上线，规则由面板自动下发。"
+systemctl --no-pager --full status nyanlike-agent | head -n 12 || true
+systemctl --no-pager --full status nyanlike-tunnel | head -n 12 || true
+echo "对接完成：节点会在数秒内上线，规则由面板自动下发（直出走 agent，隧道走 tunneld）。"
