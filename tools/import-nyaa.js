@@ -49,8 +49,8 @@ const log = (...a) => console.log(...a);
 const hashPw = (pw) => crypto.scryptSync(String(pw), 'nyanlike-salt', 32).toString('hex');
 /* nyaa 的 speed_limit 单位是 bytes/s，面板用 Mbps */
 const toMbps = (v) => Math.round((Number(v || 0) / 125000) * 100) / 100;
-/* nyaa 的 expire 有的存秒、有的存亳秒 */
-const toMs = (v) => { const n = Number(v || 0); if (!n) return 0; return n > 1e11 ? Math.round(n) : n * 1000; };
+/* nyaa 的 expire 一律是秒（含 253392451749 这种“永久”值），>1e12 的才当毫秒处理 */
+const toMs = (v) => { const n = Number(v || 0); if (!n) return 0; return n > 1e12 ? Math.round(n) : n * 1000; };
 const parseCfg = (s) => { try { return JSON.parse(s || '{}'); } catch (e) { return {}; } };
 const parseTime = (s) => {
   if (!s) return Date.now();
