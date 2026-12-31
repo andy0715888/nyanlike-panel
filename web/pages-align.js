@@ -8,7 +8,8 @@
      3) 我的订单       —— 去掉「用户」列（用户侧参考站没有），补「手动记账 / 删除选中」
      4) 管理邀请记录   —— 标题、8 列表头（含选择列）、行删除与批量删除
      5) 转发规则       —— 工具栏补「管理分组」按钮（与参考站位置一致）
-     6) 用户管理       —— 筛选面板左对齐列头、宽度跟随列宽不压跳列、白底圆角阴影
+     6) 用户管理       —— 筛选面板左对齐列头、宽度跟随列宽；「显示列」竖排一列
+     7) 设备组管理     —— 分组行一整排 + 横向滚动、只列有机器的组
    ============================================================ */
 (function () {
   if (typeof NA_PAGES === 'undefined') return;
@@ -21,6 +22,38 @@
     + '.ut-panel input{box-sizing:border-box!important}'
     + '.ut-panel-foot{display:flex!important;justify-content:flex-end!important;gap:6px!important;flex-wrap:nowrap!important;margin-top:6px!important}';
   document.head.appendChild(styleFix);
+
+  /* 「显示列」下拉：参考站是竖排一列（每行一个勾选框 + 标签），不是横向挤成一团 */
+  styleFix.textContent += '.ut-panel[data-ut-panel="cols"]{display:block!important;width:176px!important;max-width:176px!important;padding:6px 0!important}'
+    + '.ut-panel[data-ut-panel="cols"] label{display:flex!important;align-items:center!important;gap:8px!important;height:34px!important;padding:0 12px!important;font-size:14px!important;line-height:34px!important;color:rgba(0,0,0,.88)!important;cursor:pointer!important;white-space:nowrap!important}'
+    + '.ut-panel[data-ut-panel="cols"] label:hover{background:#f5f7fa!important}'
+    + '.ut-panel[data-ut-panel="cols"] input[type="checkbox"]{width:16px!important;height:16px!important;margin:0!important;flex:0 0 auto!important}';
+
+  /* 设备组页的分组行：参考站是一整排（不换行）+ 横向滚动条，且只列有机器的组 */
+  styleFix.textContent += '#view .ny-grp-row{flex-wrap:nowrap!important;align-items:center!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:thin!important}'
+    + '#view .ny-grp-row::-webkit-scrollbar{height:8px!important}'
+    + '#view .ny-grp-row::-webkit-scrollbar-thumb{background:#d0d5dd!important;border-radius:4px!important}'
+    + '#view .ny-pill{flex:0 0 auto!important;height:32px!important;line-height:30px!important;display:inline-flex!important;align-items:center!important;padding:0 12px!important;font-size:14px!important;white-space:nowrap!important}'
+    + '#view .ny-pill:hover{border-color:#1677ff!important;color:#1677ff!important}'
+    + '#view .ny-pill.on:hover{color:#fff!important}';
+
+  /* 设备组页分组行：常显、去掉 0 台机器的空组、前面补「分组」标签 */
+  function fixDevGroups() {
+    const box = document.getElementById('nyDevGrp');
+    if (!box) return;
+    if (box.style.display === 'none') box.style.display = 'flex';
+    Array.prototype.forEach.call(box.querySelectorAll('button'), (b) => {
+      const t = (b.textContent || '').trim();
+      if (!t || t === '空' || /[（(]0[）)]$/.test(t)) b.remove();
+    });
+    if (!box.querySelector('.ny-grp-lb')) {
+      const lb = document.createElement('span');
+      lb.className = 'ny-grp-lb';
+      lb.style.cssText = 'flex:0 0 auto;font-size:14px;color:rgba(0,0,0,.88);margin-right:4px';
+      lb.textContent = '分组';
+      box.insertBefore(lb, box.firstChild);
+    }
+  }
 
   /* 面板宽度跟随列宽、左边缘与列头对齐（nyaa 的筛选条就是这样贴住列头，不压隔壁列） */
   function fixPanelWidth() {
@@ -202,9 +235,11 @@
   }
   const viewEl = document.getElementById('view');
   if (viewEl) {
-    new MutationObserver(() => { try { patchRulesToolbar(); } catch (e) {} })
-      .observe(viewEl, { childList: true, subtree: true });
+    new MutationObserver(() => {
+      try { patchRulesToolbar(); } catch (e) {}
+      try { fixDevGroups(); } catch (e) {}
+    }).observe(viewEl, { childList: true, subtree: true });
   }
-  window.addEventListener('hashchange', () => setTimeout(patchRulesToolbar, 120));
-  setTimeout(patchRulesToolbar, 1500);
+  window.addEventListener('hashchange', () => setTimeout(() => { patchRulesToolbar(); fixDevGroups(); }, 120));
+  setTimeout(() => { patchRulesToolbar(); fixDevGroups(); }, 1500);
 })();
