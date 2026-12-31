@@ -24,6 +24,24 @@
 .addr-list{font-size:13px;color:#434343;line-height:26px;max-height:60vh;overflow:auto;word-break:break-all}
 .addr-list .addr-row b{font-weight:600;color:#262626;margin-right:0}
 .json-box{width:100%;min-height:280px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:20px;padding:10px;border:1px solid #d9d9d9;border-radius:4px;background:#fafafa;color:#262626}
+/* 诊断结果弹窗（nyaa 结构：入口诊断 / 出口诊断 / 面板反馈） */
+.modal.w-diag{width:min(760px,100%)}
+.dg-h{font-size:14px;font-weight:600;color:#262626;margin:16px 0 8px}
+.dg-h:first-of-type{margin-top:4px}
+.dg-empty{color:#8c8c8c;font-size:13px;padding:2px 0 6px}
+.dg-card{border:1px solid #f0f0f0;border-radius:4px;overflow:hidden;background:#fff}
+.dg-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#fafafa}
+.dg-card-head b{font-size:13px;font-weight:600;color:#262626}
+.dg-gid{font-size:12px;line-height:18px;padding:0 6px;border:1px solid #91caff;background:#e6f4ff;color:#1677ff;border-radius:2px;white-space:nowrap}
+.dg-tb{width:100%;border-collapse:collapse;font-size:13px}
+.dg-tb th{font-weight:600;color:#262626;text-align:left;padding:8px 12px;background:#fafafa;border-top:1px solid #f0f0f0;border-bottom:1px solid #f0f0f0;white-space:nowrap}
+.dg-tb td{padding:8px 12px;color:#434343;border-bottom:1px solid #f5f5f5;vertical-align:top}
+.dg-tb td:first-child{color:#595959;width:84px;white-space:nowrap}
+.dg-tb td:last-child div{line-height:20px;word-break:break-all}
+.dg-backend{border:1px solid #f0f0f0;border-radius:4px;padding:10px 12px;font-size:13px;color:#434343;line-height:22px;background:#fff}
+.dg-loading{display:flex;align-items:center;gap:8px;color:#595959;font-size:13px;padding:14px 0}
+.dg-spin{width:14px;height:14px;border:2px solid #d9d9d9;border-top-color:#1677ff;border-radius:50%;animation:dgspin .8s linear infinite}
+@keyframes dgspin{to{transform:rotate(360deg)}}
 `;
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
 
@@ -48,6 +66,50 @@
     wrap.querySelectorAll('[data-modal-close]').forEach((b) => b.addEventListener('click', close));
     wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
     return close;
+  }
+
+  /* 诊断弹窗（nyaa 结构：入口诊断 / 出口诊断 / 面板反馈），内容可先占位后回填 */
+  function diagModalOpen(title, bodyHtml) {
+    const wrap = document.getElementById('modalWrap');
+    wrap.innerHTML = `<div class="modal w-diag">
+      <div class="modal-body">
+        <div class="plain-head">${ico('help')}<span>${esc(title)}</span></div>
+        <div data-diag-body>${bodyHtml}</div>
+      </div>
+      <div class="modal-foot"><button class="btn btn-primary" data-modal-close>关闭</button></div>
+    </div>`;
+    wrap.classList.add('show');
+    const close = () => { wrap.classList.remove('show'); wrap.innerHTML = ''; };
+    wrap.querySelectorAll('[data-modal-close]').forEach((b) => b.addEventListener('click', close));
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    return {
+      close,
+      fill: (html) => {
+        const box = wrap.querySelector('[data-diag-body]');
+        if (box && wrap.classList.contains('show')) box.innerHTML = html;
+      },
+    };
+  }
+
+  function diagSideHtml(s) {
+    if (!s) return '<div class="dg-empty">没有诊断结果。</div>';
+    const rows = (s.result || []).map((x) => `<tr><td>${esc(x.name)}</td><td>${String(x.result || '')
+      .split(/\r?\n/).map((l) => `<div>${esc(l)}</div>`).join('')}</td></tr>`).join('');
+    return `<div class="dg-card">
+      <div class="dg-card-head"><b>${esc(s.gn || '-')}</b><span class="dg-gid">GID:${esc(s.gid)}</span></div>
+      <table class="dg-tb"><thead><tr><th>名称</th><th>诊断结果详情</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="2"><div class="dg-empty">该节点没有在线设备</div></td></tr>'}</tbody></table>
+    </div>`;
+  }
+
+  function diagHtml(d) {
+    const backend = ((d && d.backend) || []).map((l) => `<div>${esc(l)}</div>`).join('') || '<div class="dg-empty">无</div>';
+    return `<h3 class="dg-h">入口诊断 (Inbound)</h3>
+      ${d && d.inbound ? diagSideHtml(d.inbound) : '<div class="dg-empty">没有入口诊断结果。</div>'}
+      <h3 class="dg-h">出口诊断 (Outbounds)</h3>
+      ${d && d.outbounds ? diagSideHtml(d.outbounds) : '<div class="dg-empty">没有出口诊断结果。</div>'}
+      <h3 class="dg-h">面板反馈 (Backend)</h3>
+      <div class="dg-backend">${backend}</div>`;
   }
 
   function entryCell(r) {
@@ -155,15 +217,13 @@
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      const body = `<div class="rows" style="font-size:13px;line-height:26px">
-        <div>入口节点：<b>${esc(r.group_name || '-')}</b>（倍率 ${r.multiplier}）· 端口 ${r.port || '-'}</div>
-        <div>出口地址：<b>${esc(r.target || '-')}</b></div>
-        ${r.out_group_name ? `<div>中转出口：<b>${esc(r.out_group_name)}</b> · 端口 ${r.relay_port || '-'}</div>` : ''}
-        <div>在线设备：${r.device_count || 0} 台 · 协议 ${esc(r.protocol || 'tcp')}</div>
-        <div>已用流量：${fmtGB(r.used_bytes)} · 状态：${esc(r.status === 'active' ? '正常' : r.status)}</div>
-        <div>限速：${r.speed_mbps ? r.speed_mbps + ' Mbps' : '不限'}</div>
-      </div>`;
-      infoModal('诊断', body, '知道了');
+      const title = `诊断结果 (#${r.id})`;
+      const view = diagModalOpen(title, '<div class="dg-loading"><span class="dg-spin"></span>正在下发任务，等待节点回传…</div>');
+      api(`/user/rules/${r.id}/diagnose`, { method: 'POST' })
+        .then((d) => view.fill(diagHtml(d)))
+        .catch((err) => {
+          view.fill(`<div class="dg-empty">诊断失败：${esc(err.message || '未知错误')}</div>`);
+        });
       return;
     }
 
