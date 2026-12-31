@@ -50,7 +50,7 @@ module.exports = (api) => {
   function write(c, buf) {
     try { c.sock.write(buf); } catch (e) { drop(c); }
   }
-  function pushJson(c, obj) { write(c, encodeFrame(Buffer.from(JSON.stringify(obj)), OP_TEXT)); }
+  function pushJson(c, obj) { write(c, encodeFrame(Buffer.from(JSON.stringify(obj)))); }
 
   /* 浏览器只会发 close/ping，这里做最小解析 */
   function onClientData(c, buf) {
@@ -117,4 +117,7 @@ module.exports = (api) => {
   }, 30000).unref();
 
   api.wsClients = () => clients.size;
+
+  /* 补充接口：nyaa「推送通知」「邀请记录」 */
+  require('./extra-routes')(api);
 };
