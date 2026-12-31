@@ -211,6 +211,31 @@ module.exports = (api) => {
     ok(ctx.res, { list });
   });
 
+  /* 「统计数据」弹窗：用户维度的今日/昨日/累计流量（stat_day 由节点上报时按天累加） */
+  on('GET', '/api/v1/user/stats', (ctx) => {
+    if (!ctx.user) return fail(ctx.res, '请先登录', 401);
+    const day = (off) => new Date(Date.now() + 8 * 3600 * 1000 - off * 86400000).toISOString().slice(0, 10);
+    const sum = (d) => db.prepare('SELECT SUM(bytes) s FROM stat_day WHERE day = ? AND user_id = ?')
+      .get(d, ctx.user.id).s || 0;
+    const total = db.prepare('SELECT SUM(used_bytes) s FROM rules WHERE user_id = ?').get(ctx.user.id).s || 0;
+    ok(ctx.res, { today: sum(day(0)), yesterday: sum(day(1)), total_used: total });
+  });
+
+  /* 「清空流量」：勾选了就清勾选的规则，没勾选就清本人所有规则 */
+  on('POST', '/api/v1/user/rules/clear', (ctx) => {
+    if (!ctx.user) return fail(ctx.res, '请先登录', 401);
+    const list = ((ctx.body && ctx.body.ids) || []).map(Number).filter(Boolean);
+    if (list.length) {
+      for (const id of list) {
+        const r = db.prepare('SELECT id FROM rules WHERE id = ? AND user_id = ?').get(id, ctx.user.id);
+        if (r) db.prepare('UPDATE rules SET used_bytes = 0, raw_bytes = 0 WHERE id = ?').run(id);
+      }
+    } else {
+      db.prepare('UPDATE rules SET used_bytes = 0, raw_bytes = 0 WHERE user_id = ?').run(ctx.user.id);
+    }
+    ok(ctx.res, { cleared: list.length || 'all' });
+  });
+
   /* 读取单条规则的高级选项（编辑弹窗回填用） */
   on('GET', '/api/v1/user/rules/:id/ext', (ctx) => {
     if (!ctx.user) return fail(ctx.res, '请先登录', 401);
