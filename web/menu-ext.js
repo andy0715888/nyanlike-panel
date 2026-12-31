@@ -164,4 +164,10 @@
       });
     }
   }, true);
+
+  /* 首屏渲染可能早于本文件执行，这里按新菜单立即重绘一次并做两次兜底 */
+  const redrawMenu = () => { try { window.renderMenu(); } catch (e) {} };
+  redrawMenu();
+  setTimeout(redrawMenu, 300);
+  setTimeout(redrawMenu, 1500);
 })();
