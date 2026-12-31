@@ -25,10 +25,10 @@ body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{ba
 
   const linesOf = (g) => String((g && g.connect_addr) || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 
-  /* 备注：从 nyaa 迁移过来的 note 里存的是原始 config JSON，这里压缩成可读摘要 */
+  /* 备注：迁移过来的 note 存的是原始 config JSON，压缩成可读摘要 */
   function noteText(g) {
     const raw = String((g && g.note) || '').trim();
-    if (!raw.startsWith('{')) return raw;
+    if (raw.charAt(0) !== '{') return raw;
     try {
       const c = JSON.parse(raw);
       const parts = [];
@@ -45,7 +45,7 @@ body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{ba
   function addrModal(g, port) {
     const lines = linesOf(g);
     const html = (lines.length ? lines : ['（该设备组还没有填写连接地址）'])
-      .map((l) => (l.startsWith('-') ? `<div class="sep">${esc(l)}</div>` : `<div><b>${esc(l)}</b>${port ? ':' + port : ''}</div>`))
+      .map((l) => (l.charAt(0) === '-' ? `<div class="sep">${esc(l)}</div>` : `<div><b>${esc(l)}</b>${port ? ':' + port : ''}</div>`))
       .join('');
     openModal({ title: '地址列表', body: `<div class="addr-list">${html}</div>`, okText: '知道了', onOk: async () => true });
   }
