@@ -1,25 +1,25 @@
 'use strict';
 /* dev-page：设备组管理页强化（纯前端，不动后端接口）
-   1) 表格铺满容宽（table-layout:fixed + 列宽百分比，min-width 900），11 列改 10 列：备注并到名称下方小字，操作列 4 个按钮常驻右侧
+   1) 表格铺满容器宽（table-layout:fixed + 列宽百分比，min-width 980），10 列：备注并到名称下方小字，操作列 4 个按钮常驻右侧
    2) 排序列 6 点手柄：鼠标按住可上下拖动排序，松手写回 sort
    3) 连接地址多行时显示「N 个地址」，点击弹出地址列表（nyaa 同款，底部只有「知道了」） */
 
 (function () {
   const CSS = `
 .dev-table .table-wrap{overflow-x:auto}
-.dev-table table.tb{table-layout:fixed;width:100%;min-width:900px}
+.dev-table table.tb{table-layout:fixed;width:100%;min-width:980px}
 .dev-table .tb th,.dev-table .tb td{padding-left:8px;padding-right:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dev-table .tb th:nth-child(1),.dev-table .tb td:nth-child(1){width:34px}
 .dev-table .tb th:nth-child(2),.dev-table .tb td:nth-child(2){width:30px}
-.dev-table .tb th:nth-child(3),.dev-table .tb td:nth-child(3){width:21%}
-.dev-table .tb th:nth-child(4),.dev-table .tb td:nth-child(4){width:8%}
+.dev-table .tb th:nth-child(3),.dev-table .tb td:nth-child(3){width:20%}
+.dev-table .tb th:nth-child(4),.dev-table .tb td:nth-child(4){width:9%}
 .dev-table .tb th:nth-child(5),.dev-table .tb td:nth-child(5){width:7%}
-.dev-table .tb th:nth-child(6),.dev-table .tb td:nth-child(6){width:22%}
+.dev-table .tb th:nth-child(6),.dev-table .tb td:nth-child(6){width:21%}
 .dev-table .tb th:nth-child(7),.dev-table .tb td:nth-child(7){width:6%}
-.dev-table .tb th:nth-child(8),.dev-table .tb td:nth-child(8){width:9%}
+.dev-table .tb th:nth-child(8),.dev-table .tb td:nth-child(8){width:10%}
 .dev-table .tb th:nth-child(9),.dev-table .tb td:nth-child(9){width:7%}
-.dev-table .tb th:last-child,.dev-table .tb td:last-child{width:150px;white-space:nowrap;overflow:visible;text-overflow:clip;position:sticky;right:0;background:#fff;box-shadow:-10px 0 10px -10px rgba(0,0,0,.22);z-index:2}
-.dev-table .tb td:last-child .icon-btn+.icon-btn{margin-left:2px}
+.dev-table .tb th:last-child,.dev-table .tb td:last-child{width:176px;white-space:nowrap;overflow:visible;text-overflow:clip;position:sticky;right:0;background:#fff;box-shadow:-10px 0 10px -10px rgba(0,0,0,.22);z-index:2}
+.dev-table .tb td:last-child .icon-btn{margin-right:4px}
 body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{background:#1e1e1e}
 .dev-table .tb td .sub{margin-top:2px;font-size:11px;color:#8c8c8c;overflow:hidden;text-overflow:ellipsis}
 .tb td.drag-cell{cursor:grab;color:#b8bcc4;text-align:center;width:30px;user-select:none;padding-left:0;padding-right:0}
