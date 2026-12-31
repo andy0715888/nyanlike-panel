@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const PORT = Number(process.env.PORT || 8080);
-const VERSION = '20261231';
+const VERSION = '20261231b';
 const GB = 1024 ** 3;
 const DAY = 86400000;
 
@@ -311,19 +311,24 @@ function applyPackage(u, pkg) {
 
 /* ---------------- 路由注册表 ---------------- */
 const routes = [];
+const upgradeRoutes = [];
 const on = (method, pattern, fn, opt = {}) => routes.push({ method, pattern, fn, opt });
+/* WebSocket（ws://）升级入口注册表，节点状态页实时推送用 */
+const onUpgrade = (pathname, fn) => upgradeRoutes.push({ pathname, fn });
 
 /* 把内部能力交给拆出去的管理端/节点端路由模块 */
 const api = {
   db, on, ok, fail, siteGet, siteSet, siteAll, publicUser, now, rnd,
   hashPw, fmtGB, trafficFactor, outDeviceIp, ruleSpeed, allocatePort, GB, DAY,
-  PORT, VERSION, genCode, ruleCount, userExpired, trafficExceeded,
+  PORT, VERSION, genCode, ruleCount, userExpired, trafficExceeded, onUpgrade,
 };
 
 require('./admin-routes')(api);
 require('./agent-routes')(api);
 /* 规则诊断（面板下发 → 节点真实 TCP connect → 回收） */
 require('./diag-routes')(api);
+/* 节点状态页 WebSocket 实时推送（需在 monitor-routes 之后，用到 api.monitorBuild） */
+require('./ws-routes')(api);
 
 /* ---------------- dispatcher ---------------- */
 function matchRoute(r, method, pathname) {
@@ -373,6 +378,22 @@ const server = http.createServer(async (req, res) => {
 setInterval(() => {
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now());
 }, 3600 * 1000);
+
+/* WebSocket 升级：节点状态页实时推送（ws://host/api/v1/ws/monitor?token=xxx） */
+server.on('upgrade', (req, socket) => {
+  let pathname = '';
+  try { pathname = new URL(req.url, 'http://x').pathname; } catch (e) {}
+  const h = upgradeRoutes.find((r) => r.pathname === pathname);
+  if (!h) {
+    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    try { socket.destroy(); } catch (e) {}
+    return;
+  }
+  try { h.fn(req, socket); } catch (e) {
+    console.error('[ws]', pathname, e.message);
+    try { socket.destroy(); } catch (e2) {}
+  }
+});
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`NyanLike 转发面板已启动: http://127.0.0.1:${PORT}`);
