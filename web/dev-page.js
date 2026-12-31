@@ -1,0 +1,151 @@
+'use strict';
+/* dev-page：设备组管理页强化（纯前端，不动后端接口）
+   1) 排序列 6 点手柄：鼠标按住可上下拖动排序，松手写回 sort
+   2) 连接地址多行时显示「N 个地址」，点击弹出地址列表（nyaa 同款）
+   3) 操作列固定在表格右侧，四个按钮始终可见 */
+
+(function () {
+  const CSS = `
+.dev-table .tb td:last-child,.dev-table .tb th:last-child{position:sticky;right:0;background:#fff;box-shadow:-10px 0 10px -10px rgba(0,0,0,.25);white-space:nowrap;z-index:2}
+body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{background:#1e1e1e}
+.dev-table .tb td.note-cell{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb td.drag-cell{cursor:grab;color:#b8bcc4;text-align:center;width:36px;user-select:none}
+.tb td.drag-cell:active{cursor:grabbing}
+.tb tr.dragging{background:#eef4ff!important;opacity:.75}
+.tb tr.drag-over{box-shadow:inset 0 2px 0 #1677ff}
+.addr-link{color:#1677ff;cursor:pointer}
+.addr-link:hover{text-decoration:underline}
+.addr-list{font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:1.95;max-height:60vh;overflow:auto}
+.addr-list .sep{color:#8c8c8c}
+.dev-addr{max-width:220px}
+`;
+  const st = document.createElement('style');
+  st.textContent = CSS;
+  document.head.appendChild(st);
+
+  const linesOf = (g) => String((g && g.connect_addr) || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+
+  /* 地址列表弹窗（与 nyaa 一致：标题「地址列表」，底部只有「知道了」） */
+  function addrModal(g, port) {
+    const lines = linesOf(g);
+    const html = (lines.length ? lines : ['（该设备组还没有填写连接地址）'])
+      .map((l) => (l.startsWith('-') ? `<div class="sep">${esc(l)}</div>` : `<div><b>${esc(l)}</b>${port ? ':' + port : ''}</div>`))
+      .join('');
+    openModal({ title: '地址列表', body: `<div class="addr-list">${html}</div>`, okText: '知道了', onOk: async () => true });
+  }
+  window.naAddrModal = addrModal;
+
+  document.addEventListener('click', function (e) {
+    const a = e.target.closest('[data-act="dev-addrs"]');
+    if (!a) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const g = (state.deviceGroups || []).find((x) => String(x.id) === String(a.dataset.id));
+    addrModal(g || {}, 0);
+  }, true);
+
+  const roleText = (role) => (role === 'monitor' ? '仅监控'
+    : role === 'chain' ? '链式出口'
+      : (role === 'in' || role === 'in_direct') ? '入口' : '出口');
+
+  async function pageDevices() {
+    const data = await api('/admin/devices');
+    state.deviceInstall = {};
+    state.deviceGroups = data.list || [];
+    state.deviceGroups.forEach((g) => { state.deviceInstall[g.id] = g.install; });
+
+    const rows = state.deviceGroups.map((g) => {
+      const lines = linesOf(g);
+      const addrCell = lines.length > 1
+        ? `<a class="addr-link" data-act="dev-addrs" data-id="${g.id}">${lines.length} 个地址</a>`
+        : esc(lines[0] || '-');
+      return `<tr data-gid="${g.id}">
+      <td style="width:40px"><input type="checkbox" /></td>
+      <td class="drag-cell" title="按住上下拖动排序">${ico('drag')}</td>
+      <td>${esc(g.name)} <span class="muted">(#${g.id})</span></td>
+      <td class="num">${esc(g.user_groups || '-')}</td>
+      <td>${roleText(g.role)}</td>
+      <td class="muted dev-addr">${addrCell}</td>
+      <td class="num">${g.multiplier}</td>
+      <td class="num">${fmtGB(g.used_bytes)}</td>
+      <td class="num"><span class="badge-dot ${g.online ? 'on' : ''}"></span>${g.online}</td>
+      <td class="muted note-cell" title="${esc(g.note || '')}">${esc(g.note || '')}</td>
+      <td>
+        ${btnIcon('camera', '对接', 'device-cmd', g.id, 'btn-sm')}
+        ${iconBtn('key', 'regen-token', g.id, '重置密钥')}
+        ${iconBtn('edit', 'edit-device-group', g.id, '编辑')}
+        ${iconBtn('trash', 'del-device-group', g.id, '删除', 'danger')}
+      </td></tr>`;
+    }).join('');
+
+    return `${card('设备组管理（站点管理员）', `
+      <div class="card-toolbar">
+        ${btnIcon('plus', '添加设备组', 'add-device-group')}
+        ${btnIcon('trash', '清空流量', 'todo')}
+        ${btnIcon('refresh', '刷新', 'reload')}
+        ${btnIcon('grouping', '管理分组', 'todo')}
+        ${chip('全部', 'todo', '', true)}
+        ${chip('未分组 (' + state.deviceGroups.length + ')', 'todo', 'none', false)}
+      </div>
+      <div class="dev-table">${tb(['', '排序', '名称', '用户组 ID', '类型', '连接地址', '倍率', '已用流量', '在线设备', '备注', '操作'], rows)}</div>`)}`;
+  }
+  NA_PAGES['admin/devices'] = pageDevices;
+
+  /* ---------- 拖动排序 ---------- */
+  let drag = null;
+  document.addEventListener('mousedown', function (e) {
+    const cell = e.target.closest('.drag-cell');
+    if (!cell) return;
+    const tr = cell.closest('tr');
+    if (!tr || !tr.dataset.gid) return;
+    e.preventDefault();
+    drag = { tr, body: tr.parentNode, y0: e.clientY, moved: false };
+    tr.classList.add('dragging');
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!drag) return;
+    if (Math.abs(e.clientY - drag.y0) > 2) drag.moved = true;
+    const others = Array.from(drag.body.children).filter((r) => r !== drag.tr && r.dataset.gid);
+    let target = null;
+    for (const r of others) {
+      const b = r.getBoundingClientRect();
+      if (e.clientY < b.top + b.height / 2) { target = r; break; }
+    }
+    if (target) drag.body.insertBefore(drag.tr, target);
+    else drag.body.appendChild(drag.tr);
+    others.forEach((r) => r.classList.remove('drag-over'));
+    if (target) target.classList.add('drag-over');
+  });
+  document.addEventListener('mouseup', async function () {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    d.tr.classList.remove('dragging');
+    Array.from(d.body.children).forEach((r) => r.classList.remove('drag-over'));
+    if (!d.moved) return;
+    const ids = Array.from(d.body.children).map((r) => Number(r.dataset.gid)).filter(Boolean);
+    const byId = {};
+    (state.deviceGroups || []).forEach((g) => { byId[g.id] = g; });
+    let changed = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const g = byId[ids[i]];
+      if (!g || Number(g.sort || 0) === i + 1) continue;
+      changed++;
+      try {
+        await api('/admin/devices/groups/' + g.id + '/form', {
+          method: 'PUT',
+          body: {
+            name: g.name, role: g.role, port_range: g.port_range || '10000-60000',
+            multiplier: g.multiplier, note: g.note || '', sort: i + 1,
+            user_groups: g.user_groups || '', connect_addr: g.connect_addr || '',
+            restrict_out: g.restrict_out || '', direct_policy: g.direct_policy || 'optional',
+            udp_smart: Number(g.udp_smart) !== 0, hide_probe: g.hide_probe || 'none',
+          },
+        });
+        g.sort = i + 1;
+      } catch (err) { /* 单条失败不打断整体 */ }
+    }
+    toast(changed ? '排序已保存（' + changed + ' 项）' : '排序未变化', changed ? 'ok' : '');
+  });
+})();
