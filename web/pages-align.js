@@ -97,6 +97,13 @@
       return h && /我的转发规则/.test(h.innerText || '');
     })[0];
     if (!card) return;
+    /* 统计条里原本也有一个「管理分组」标签，和工具栏按钮重复，去掉它的点击语义 */
+    const dupTag = card.querySelector('.inline-stats [data-act="manage-groups"]');
+    if (dupTag) {
+      dupTag.removeAttribute('data-act');
+      dupTag.removeAttribute('title');
+      dupTag.style.cursor = 'default';
+    }
     const tb = card.querySelector('.card-toolbar');
     if (!tb || tb.querySelector('[data-act="manage-groups"]')) return;
     const btn = document.createElement('button');
