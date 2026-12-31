@@ -1,5 +1,5 @@
 'use strict';
-/* 转发规则页按 nyaa 复刻：入口列（组名 + 倍率徽章 + 端口/N 个地址）、出口、操作列 6 个图标按钮、地址列表/诊断/JSON 弹窗 */
+/* 转发规则页按 nyaa 复刻：入口列（组名 + 倍率徽章 + 端口/N 个地址）、出口、操作列 6 个图标按钮、地址列表/诊断/JSON 弹窗；工具栏管理分组/批量导入/批量切换 */
 
 (function () {
   NA_ICONS.help = '<circle cx="8" cy="8" r="5.6"/><path d="M6.5 6.4a1.7 1.7 0 0 1 3.3.9c0 1-1.6 1.1-1.6 2"/><circle cx="8.2" cy="11.4" r=".5"/>';
@@ -42,6 +42,7 @@
 .dg-loading{display:flex;align-items:center;gap:8px;color:#595959;font-size:13px;padding:14px 0}
 .dg-spin{width:14px;height:14px;border:2px solid #d9d9d9;border-top-color:#1677ff;border-radius:50%;animation:dgspin .8s linear infinite}
 @keyframes dgspin{to{transform:rotate(360deg)}}
+.grp-row{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border:1px solid #f0f0f0;border-radius:4px;margin-bottom:8px;font-size:13px;color:#262626}
 `;
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
 
@@ -154,12 +155,12 @@
       </div></td></tr>`).join('');
 
     const rail = `<div class="rail">
-        <div class="r" data-act="todo">${ico('grouping')}分组</div>
+        <div class="r" data-act="manage-groups">${ico('grouping')}分组</div>
         <div class="r" data-act="new-rule">${ico('plus')}单条</div>
-        <div class="r" data-act="todo">${ico('box')}批量</div>
-        <div class="r" data-act="todo">${ico('down')}导入</div>
+        <div class="r" data-act="import-rules">${ico('box')}批量</div>
+        <div class="r" data-act="import-rules">${ico('down')}导入</div>
         <div class="r" data-act="export-rules">${ico('up')}导出</div>
-        <div class="r" data-act="todo">${ico('refresh')}切换</div>
+        <div class="r" data-act="batch-flip">${ico('refresh')}切换</div>
         <div class="r" data-act="todo">${ico('chart')}流量</div>
         <div class="r" data-act="batch" data-id="pause">${ico('pause')}暂停</div>
         <div class="r" data-act="batch" data-id="start">${ico('play')}启动</div>
@@ -176,16 +177,16 @@
           <span class="kv">流量: ${fmtGB(st.traffic_used)} / ${st.traffic_total ? fmtGB(st.traffic_total) : '不限'}</span>
           <span class="kv">到期: ${fmtTime(st.expired_at)}</span>
           <span class="kv">规则数: ${st.rule_count} / ${st.max_rules}</span>
-          <span class="kv" data-act="todo">${ico('gear')} 管理分组</span>
+          <span class="kv" data-act="manage-groups" style="cursor:pointer">${ico('gear')} 管理分组</span>
           ${chip('全部', 'filter-tag', '', filterTag === '')}
           ${chip(`未分组 (${data.list.filter((r) => !r.tag).length})`, 'filter-tag', '__none', filterTag === '__none')}
           ${tags.map((t) => chip(`${esc(t)} (${data.list.filter((r) => r.tag === t).length})`, 'filter-tag', esc(t), filterTag === t)).join('')}
         </div>
         <div class="card-toolbar">
           ${btnIcon('plus', '添加规则', 'new-rule')}
-          ${btnIcon('down', '批量导入', 'todo')}
+          ${btnIcon('down', '批量导入', 'import-rules')}
           ${btnIcon('up', '批量导出', 'export-rules')}
-          ${btnIcon('refresh', '批量切换', 'todo')}
+          ${btnIcon('refresh', '批量切换', 'batch-flip')}
           ${btnIcon('trash', '清空流量', 'todo')}
           ${btnIcon('trash', '删除选中', 'batch', 'delete')}
         </div>
@@ -297,5 +298,128 @@
       });
       return;
     }
+  }, true);
+
+  /* ---------------- 工具栏：管理分组 / 批量导入 / 批量切换 ---------------- */
+  const selectedIds = () => [...state.selected];
+
+  /* nyaa「分组管理」：现有分组列表 + 新增分组（把勾选规则归进去） */
+  function groupModal() {
+    const list = (state.rulesData || {}).list || [];
+    const cnt = (t) => list.filter((r) => (r.tag || '') === t).length;
+    const tags = [...new Set(list.map((r) => r.tag).filter(Boolean))];
+    const rows = tags.length
+      ? tags.map((t) => `<div class="grp-row"><span>${esc(t)}</span><span class="muted">${cnt(t)} 条规则</span></div>`).join('')
+      : '<div class="muted">暂无数据</div>';
+    const sel = selectedIds();
+    openModal({
+      title: '分组管理',
+      okText: '关闭',
+      body: `<div>${rows}</div>
+        <div class="field" style="margin-top:14px"><label>新增分组</label>
+          <div style="display:flex;gap:8px"><input class="input" name="tag" placeholder="分组名称" />
+          <button type="button" class="btn" data-grp-add>添加</button></div>
+          <div class="muted" style="margin-top:6px">${sel.length ? '将把已勾选的 ' + sel.length + ' 条规则移入该分组' : '先在列表勾选规则，再加分组即可归入'}</div>
+        </div>`,
+      onOk: async () => true,
+    });
+    const box = document.querySelector('#modalWrap .modal');
+    const addBtn = box && box.querySelector('[data-grp-add]');
+    if (addBtn) addBtn.addEventListener('click', async () => {
+      const name = String((box.querySelector('[name=tag]') || {}).value || '').trim();
+      if (!name) { toast('分组名称不能为空', 'err'); return; }
+      if (!sel.length) { toast('请先勾选要归入该分组的规则', 'err'); return; }
+      await api('/user/rules/batch', { method: 'POST', body: { ids: sel, action: 'tag', tag: name } });
+      toast('已加入分组');
+      state.selected.clear();
+      state.ruleTag = name;
+      state.rulesData = null;
+      const b = Array.from(document.querySelectorAll('#modalWrap .modal-foot button')).find((x) => /关闭/.test(x.textContent));
+      if (b) b.click();
+      render();
+    });
+  }
+
+  /* nyaa「批量导入」：入口 + 批量规则 JSON + 设置 */
+  async function importModal() {
+    let list = [];
+    try { list = ((await api('/user/rules/entry-groups')) || {}).list || []; } catch (e) { list = []; }
+    const ins = list.filter((g) => g.role !== 'out');
+    if (!ins.length) { toast('还没有入口设备组', 'err'); return; }
+    openModal({
+      title: '批量导入',
+      okText: '导入',
+      wide: true,
+      body: `<div class="field"><label>入口</label>
+          <select class="input" name="group_id">${ins.map((g) => `<option value="${g.id}">${esc(g.name)}（倍率 ${g.multiplier}）</option>`).join('')}</select>
+        </div>
+        <div class="field"><label>批量规则 JSON</label>
+          <textarea class="json-box" name="json" spellcheck="false" placeholder='[{"name":"规则A","target":"1.2.3.4:5678"},{"name":"规则B","target":"example.com:443","port":45678}]'>[]</textarea>
+        </div>
+        <div class="field"><label>设置</label>
+          <select class="input" name="enable"><option value="1">保存后启用</option><option value="0">保存后暂停</option></select>
+        </div>`,
+      onOk: async (form) => {
+        const fd = new FormData(form);
+        let arr;
+        try { arr = JSON.parse(String(fd.get('json') || '[]')); } catch (e) { toast('输入的JSON无效。', 'err'); return false; }
+        if (!Array.isArray(arr) || !arr.length) { toast('请填写规则数组', 'err'); return false; }
+        const gid = Number(fd.get('group_id'));
+        const st = Number(fd.get('enable') || 0) ? 'active' : 'paused';
+        let done = 0;
+        const bad = [];
+        for (const it of arr) {
+          const tgt = String(it.target || it.dest || '').trim();
+          const m = tgt.match(/^(.+):(\d{1,5})$/);
+          if (!it.name || !m) { bad.push(String(it.name || tgt || '?')); continue; }
+          try {
+            await api('/user/rules', {
+              method: 'POST',
+              body: {
+                name: String(it.name), group_id: gid, port: Number(it.port || 0),
+                protocol: String(it.protocol || 'tcp'), status: it.status || st,
+                target_addr: m[1], target_port: Number(m[2]), speed_mbps: Number(it.speed_mbps || 0),
+              },
+            });
+            done++;
+          } catch (e) { bad.push(String(it.name)); }
+        }
+        toast(`已导入 ${done} 条${bad.length ? '，失败 ' + bad.length + ' 条' : ''}`);
+        state.rulesData = null;
+        render();
+        return true;
+      },
+    });
+  }
+
+  /* nyaa「批量切换」：勾选规则启用状态取反 */
+  async function batchFlip() {
+    const ids = selectedIds();
+    if (!ids.length) { toast('请先勾选规则', 'err'); return; }
+    const list = (state.rulesData || {}).list || [];
+    for (const id of ids) {
+      const r = list.find((x) => Number(x.id) === Number(id));
+      if (!r) continue;
+      await api('/user/rules/batch', {
+        method: 'POST',
+        body: { ids: [id], action: r.status === 'active' ? 'pause' : 'start' },
+      });
+    }
+    toast('已切换 ' + ids.length + ' 条');
+    state.selected.clear();
+    state.rulesData = null;
+    render();
+  }
+
+  document.addEventListener('click', function (e) {
+    const el = e.target.closest('[data-act="manage-groups"],[data-act="import-rules"],[data-act="batch-flip"]');
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const act = el.dataset.act;
+    if (act === 'manage-groups') groupModal();
+    else if (act === 'import-rules') importModal();
+    else if (act === 'batch-flip') batchFlip();
   }, true);
 })();
