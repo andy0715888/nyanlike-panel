@@ -147,9 +147,9 @@
       <td class="op-cell"><div class="rule-op">
         ${iconBtn(r.status === 'active' ? 'pause' : 'play', 'toggle-rule', r.id, r.status === 'active' ? '暂停' : '启动').replace(`data-id="${r.id}"`, `data-id="${r.id}" data-status="${r.status === 'active' ? 'paused' : 'active'}"`)}
         ${iconBtn('help', 'diag-rule', r.id, '诊断')}
-        ${iconBtn('copy', 'copy-rule', r.id, '复制入口地址')}
+        ${iconBtn('copy', 'copy-rule', r.id, '复制规则（预填后新增）')}
         ${iconBtn('edit', 'edit-rule', r.id, '编辑')}
-        ${iconBtn('json', 'rule-json', r.id, '编辑 JSON 配置')}
+        ${iconBtn('edit', 'rule-json', r.id, '高级编辑')}
         ${iconBtn('trash', 'del-rule', r.id, '删除', 'danger')}
       </div></td></tr>`).join('');
 
@@ -196,7 +196,7 @@
   NA_PAGES.rules = pageRulesV4;
 
   /* ---------------- 交互 ---------------- */
-  document.addEventListener('click', function (e) {
+  document.addEventListener('click', async function (e) {
     const el = e.target.closest('[data-act="rule-addrs"],[data-act="diag-rule"],[data-act="copy-rule"],[data-act="rule-json"]');
     if (!el) return;
     const act = el.dataset.act;
@@ -228,37 +228,69 @@
     }
 
     if (act === 'copy-rule') {
+      /* nyaa：行内「复制」= 以该规则为模板打开「添加规则」弹窗（预填，保存即新增） */
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      const lines = addrLines(r.connect_addr);
-      const txt = lines.length > 1
-        ? lines.map((l) => `${l}:${r.port}`).join('\n')
-        : `${lines[0] || ''}${r.port ? ':' + r.port : ''}`;
-      const ok = typeof window.naCopyText === 'function' ? window.naCopyText(txt) : false;
-      toast(ok ? '已复制到剪贴板' : '复制被浏览器拦截，请手动复制', ok ? 'ok' : 'err');
+      if (typeof window.openRuleModal !== 'function') { toast('规则弹窗不可用', 'err'); return; }
+      window.openRuleModal(Object.assign({}, r, { id: 0, _copy: true }));
       return;
     }
 
     if (act === 'rule-json') {
+      /* nyaa 行内第 5 个按钮 =「高级编辑」：直接改这条规则的完整 JSON 配置 */
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      const json = JSON.stringify({ dest: r.target ? [r.target] : [] }, null, 2);
+      let ext = {};
+      try { ext = (await api('/user/rules/' + r.id + '/ext')) || {}; } catch (err) { ext = {}; }
+      const dest = String(ext.targets || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!dest.length && r.target) dest.push(r.target);
+      const cfg = {
+        name: r.name,
+        port: Number(r.port || 0),
+        protocol: r.protocol || 'tcp',
+        dest,
+        out_group_id: Number(r.out_group_id || 0),
+        status: r.status || 'active',
+        speed_mbps: Number(r.speed_mbps || 0),
+        lb: ext.lb || 'random',
+        accept_proxy: Number(ext.accept_proxy || 0),
+        send_proxy: Number(ext.send_proxy || 0),
+        ip_limit: Number(ext.ip_limit || 0),
+        conn_limit: Number(ext.conn_limit || 0),
+      };
       openModal({
-        title: `规则配置 · ${r.name} (#${r.id})`,
-        body: `<div class="field"><textarea class="json-box" name="json">${esc(json)}</textarea></div>`,
+        title: `${r.name} (#${r.id})`,
+        body: `<div class="field"><textarea class="json-box" name="json" spellcheck="false">${esc(JSON.stringify(cfg, null, 2))}</textarea></div>`,
         okText: '确定',
         wide: true,
-        onOk: async (fd) => {
-          let cfg;
-          try { cfg = JSON.parse(fd.get('json') || '{}'); } catch (err) { toast('JSON 格式错误', 'err'); return false; }
-          const dest = Array.isArray(cfg.dest) ? cfg.dest : [];
-          if (!dest.length) { toast('dest 不能为空', 'err'); return false; }
-          const [addr, port] = String(dest[0]).split(':');
+        onOk: async (form) => {
+          const raw = String((new FormData(form)).get('json') || '');
+          let c;
+          try { c = JSON.parse(raw || '{}'); } catch (err) { toast('输入的JSON无效。', 'err'); return false; }
+          if (!c || typeof c !== 'object' || Array.isArray(c)) { toast('输入的JSON无效。', 'err'); return false; }
+          const ds = Array.isArray(c.dest) ? c.dest.map((x) => String(x).trim()).filter(Boolean) : [];
+          if (!ds.length) { toast('dest 不能为空', 'err'); return false; }
+          const [addr, port] = String(ds[0]).split(':');
           if (!addr || !port) { toast('dest 需为 ip:端口 格式', 'err'); return false; }
-          await api(`/user/rules/${r.id}`, { method: 'PUT', body: { target_addr: addr, target_port: Number(port) } });
-          toast('已保存');
+          await api(`/user/rules/${r.id}`, {
+            method: 'PUT',
+            body: {
+              name: c.name, port: c.port, protocol: c.protocol, status: c.status,
+              target_addr: addr, target_port: Number(port),
+              speed_mbps: c.speed_mbps, out_group_id: c.out_group_id,
+            },
+          });
+          await api(`/user/rules/${r.id}/ext`, {
+            method: 'PUT',
+            body: {
+              targets: ds.join('\n'), lb: c.lb,
+              accept_proxy: c.accept_proxy, send_proxy: c.send_proxy,
+              ip_limit: c.ip_limit, conn_limit: c.conn_limit,
+            },
+          });
+          toast('更新成功');
           render();
           return true;
         },
