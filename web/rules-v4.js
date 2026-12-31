@@ -1,5 +1,5 @@
 'use strict';
-/* 转发规则页按 nyaa 复刻：入口列（组名 + 倍率徽章 + 端口/N 个地址）、出口、操作列 6 个图标按钮、地址列表/诊断/JSON 弹窗；工具栏管理分组/批量导入/批量切换 */
+/* 转发规则页按 nyaa 复刻：入口列（组名 + 倍率徽章 + 端口/N 个地址）、出口、操作列 6 个图标按钮、地址列表/诊断/JSON 弹窗；工具栏管理分组/批量导入/批量切换/统计数据/清空流量 */
 
 (function () {
   NA_ICONS.help = '<circle cx="8" cy="8" r="5.6"/><path d="M6.5 6.4a1.7 1.7 0 0 1 3.3.9c0 1-1.6 1.1-1.6 2"/><circle cx="8.2" cy="11.4" r=".5"/>';
@@ -161,7 +161,7 @@
         <div class="r" data-act="import-rules">${ico('down')}导入</div>
         <div class="r" data-act="export-rules">${ico('up')}导出</div>
         <div class="r" data-act="batch-flip">${ico('refresh')}切换</div>
-        <div class="r" data-act="todo">${ico('chart')}流量</div>
+        <div class="r" data-act="stats">${ico('chart')}流量</div>
         <div class="r" data-act="batch" data-id="pause">${ico('pause')}暂停</div>
         <div class="r" data-act="batch" data-id="start">${ico('play')}启动</div>
         <div class="r" data-act="batch" data-id="delete">${ico('trash')}删除</div>
@@ -171,7 +171,7 @@
         <div class="card-toolbar">
           ${btnIcon('search', '搜索规则', 'rule-search')}
           ${btnIcon('refresh', '刷新', 'reload')}
-          ${btnIcon('stats', '统计数据', 'todo')}
+          ${btnIcon('stats', '统计数据', 'stats')}
         </div>
         <div class="inline-stats" style="margin-bottom:14px">
           <span class="kv">流量: ${fmtGB(st.traffic_used)} / ${st.traffic_total ? fmtGB(st.traffic_total) : '不限'}</span>
@@ -187,7 +187,7 @@
           ${btnIcon('down', '批量导入', 'import-rules')}
           ${btnIcon('up', '批量导出', 'export-rules')}
           ${btnIcon('refresh', '批量切换', 'batch-flip')}
-          ${btnIcon('trash', '清空流量', 'todo')}
+          ${btnIcon('trash', '清空流量', 'clear-traffic')}
           ${btnIcon('trash', '删除选中', 'batch', 'delete')}
         </div>
         ${tb(['', '规则名', '入口', '出口', '已用流量', '状态', '操作'], rows)}
@@ -300,7 +300,7 @@
     }
   }, true);
 
-  /* ---------------- 工具栏：管理分组 / 批量导入 / 批量切换 ---------------- */
+  /* ---------------- 工具栏：管理分组 / 批量导入 / 批量切换 / 统计数据 / 清空流量 ---------------- */
   const selectedIds = () => [...state.selected];
 
   /* nyaa「分组管理」：现有分组列表 + 新增分组（把勾选规则归进去） */
@@ -411,8 +411,45 @@
     render();
   }
 
+  /* nyaa「统计数据」：今日 / 昨日 / 累计（数据来自节点上报按天累加） */
+  async function statsModal() {
+    let d = null;
+    try { d = await api('/user/stats'); } catch (e) { d = null; }
+    const gb = (v) => fmtGB(Number(v || 0));
+    openModal({
+      title: '统计数据',
+      okText: '关闭',
+      body: d
+        ? `<div class="grp-row"><span>今日流量</span><span>${gb(d.today)}</span></div>
+           <div class="grp-row"><span>昨日流量</span><span>${gb(d.yesterday)}</span></div>
+           <div class="grp-row"><span>规则累计</span><span>${gb(d.total_used)}</span></div>
+           <div class="muted" style="margin-top:8px">按天数据由节点每次上报时累加，跨日自动归到新的一天。</div>`
+        : '<div class="dg-empty">统计数据读取失败</div>',
+      onOk: async () => true,
+    });
+  }
+
+  /* nyaa「清空流量」：勾选了就清勾选的，没勾选清全部（会二次确认） */
+  function clearTraffic() {
+    const ids = selectedIds();
+    const tip = ids.length ? `确定清空已勾选的 ${ids.length} 条规则的已用流量？` : '未勾选规则，将清空你名下全部规则的已用流量，确定继续？';
+    openModal({
+      title: '清空流量',
+      okText: '确定清空',
+      body: `<div style="font-size:13px;color:#434343;line-height:22px">${esc(tip)}<br><span class="muted">只重置面板统计值，不影响正在跑的连接。</span></div>`,
+      onOk: async () => {
+        await api('/user/rules/clear', { method: 'POST', body: { ids } });
+        toast('已清空流量');
+        state.selected.clear();
+        state.rulesData = null;
+        render();
+        return true;
+      },
+    });
+  }
+
   document.addEventListener('click', function (e) {
-    const el = e.target.closest('[data-act="manage-groups"],[data-act="import-rules"],[data-act="batch-flip"]');
+    const el = e.target.closest('[data-act="manage-groups"],[data-act="import-rules"],[data-act="batch-flip"],[data-act="stats"],[data-act="clear-traffic"]');
     if (!el) return;
     e.preventDefault();
     e.stopPropagation();
@@ -421,5 +458,7 @@
     if (act === 'manage-groups') groupModal();
     else if (act === 'import-rules') importModal();
     else if (act === 'batch-flip') batchFlip();
+    else if (act === 'stats') statsModal();
+    else if (act === 'clear-traffic') clearTraffic();
   }, true);
 })();
