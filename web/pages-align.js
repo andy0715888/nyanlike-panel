@@ -2,14 +2,8 @@
 /* ============================================================
    页面补齐层（对照参考站逐页核对后的差异）
    本文件最后加载，直接改写 NA_PAGES 里的页面，避免动 nyaa.js 大文件。
-   目前已对齐：
-     1) 主页           —— 两张「站点公告」卡（与参考站一致）
-     2) 兑换码管理     —— 5 列：''/序号/代码/套餐/折扣比例/剩余次数，无「操作」列
-     3) 我的订单       —— 去掉「用户」列（用户侧参考站没有），补「手动记账 / 删除选中」
-     4) 管理邀请记录   —— 标题、8 列表头（含选择列）、行删除与批量删除
-     5) 转发规则       —— 工具栏补「管理分组」按钮（与参考站位置一致）
-     6) 用户管理       —— 筛选面板左对齐列头、宽度跟随列宽；「显示列」竖排一列
-     7) 设备组管理     —— 分组行一整排 + 横向滚动、只列有机器的组
+   已对齐：主页 / 商城 / 兑换码 / 我的订单 / 管理订单 / 管理邀请记录 /
+          转发规则工具栏 / 用户管理筛选与显示列 / 设备组分组行
    ============================================================ */
 (function () {
   if (typeof NA_PAGES === 'undefined') return;
@@ -23,13 +17,13 @@
     + '.ut-panel-foot{display:flex!important;justify-content:flex-end!important;gap:6px!important;flex-wrap:nowrap!important;margin-top:6px!important}';
   document.head.appendChild(styleFix);
 
-  /* 「显示列」下拉：参考站是竖排一列（每行一个勾选框 + 标签），不是横向挤成一团 */
+  /* 「显示列」下拉：参考站是竖排一列（每行一个勾选框 + 标签） */
   styleFix.textContent += '.ut-panel[data-ut-panel="cols"]{display:block!important;width:176px!important;max-width:176px!important;padding:6px 0!important}'
     + '.ut-panel[data-ut-panel="cols"] label{display:flex!important;align-items:center!important;gap:8px!important;height:34px!important;padding:0 12px!important;font-size:14px!important;line-height:34px!important;color:rgba(0,0,0,.88)!important;cursor:pointer!important;white-space:nowrap!important}'
     + '.ut-panel[data-ut-panel="cols"] label:hover{background:#f5f7fa!important}'
     + '.ut-panel[data-ut-panel="cols"] input[type="checkbox"]{width:16px!important;height:16px!important;margin:0!important;flex:0 0 auto!important}';
 
-  /* 设备组页的分组行：参考站是一整排（不换行）+ 横向滚动条，且只列有机器的组 */
+  /* 设备组页分组行：一整排（不换行）+ 横向滚动条 */
   styleFix.textContent += '#view .ny-grp-row{flex-wrap:nowrap!important;align-items:center!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:thin!important}'
     + '#view .ny-grp-row::-webkit-scrollbar{height:8px!important}'
     + '#view .ny-grp-row::-webkit-scrollbar-thumb{background:#d0d5dd!important;border-radius:4px!important}'
@@ -37,7 +31,7 @@
     + '#view .ny-pill:hover{border-color:#1677ff!important;color:#1677ff!important}'
     + '#view .ny-pill.on:hover{color:#fff!important}';
 
-  /* 设备组页分组行：常显、去掉 0 台机器的空组、前面补「分组」标签 */
+  /* 设备组页分组行：常显、只留有机器的组、前面补「分组」标签 */
   function fixDevGroups() {
     const box = document.getElementById('nyDevGrp');
     if (!box) return;
@@ -55,7 +49,7 @@
     }
   }
 
-  /* 面板宽度跟随列宽、左边缘与列头对齐（nyaa 的筛选条就是这样贴住列头，不压隔壁列） */
+  /* 筛选面板宽度跟随列宽、左边缘与列头对齐 */
   function fixPanelWidth() {
     const panels = Array.prototype.slice.call(document.querySelectorAll('.ut-panel'));
     panels.forEach((p) => {
@@ -86,6 +80,62 @@
   new MutationObserver(() => { try { fixPanelWidth(); } catch (e) {} })
     .observe(document.body, { childList: true, subtree: true });
   document.addEventListener('click', () => setTimeout(fixPanelWidth, 0), true);
+
+  /* ---------------- 商城（按钮文案与参考站一致：点击购买 (500 元) / 兑 换） ---------------- */
+  async function pageShop() {
+    const data = await api('/shop/packages');
+    const price = (v) => (Number(v) % 1 === 0 ? String(Number(v)) : Number(v).toFixed(2));
+    const pkgs = data.list.map((p) => `<div class="pkg">
+      <h4>${esc(p.name)}</h4>
+      <div class="rows">
+        <div class="row"><span>类型</span><span>${typeText(p.type)}</span></div>
+        <div class="row"><span>最大规则数</span><span>${p.max_rules}</span></div>
+        <div class="row"><span>速率限制</span><span>${p.speed_mbps ? p.speed_mbps + ' Mbps' : '不限'}</span></div>
+        <div class="row"><span>流量限制</span><span>${p.traffic_gb ? p.traffic_gb + ' GiB' : '不限'}</span></div>
+        <div class="row"><span>用户组</span><span>${esc(p.group_name || '-')}</span></div>
+        <div class="row"><span>有效期</span><span>${p.days || 0} 天</span></div>
+      </div>
+      <div class="foot">${btn('点击购买 (' + price(p.price) + ' 元)', 'buy', p.id, 'btn-primary')}</div>
+    </div>`).join('');
+    return `${card('我的钱包', `<div style="font-size:16px">钱包余额: <strong>${fmtMoney(data.balance)}</strong></div>`)}
+    ${card('钱包充值', `
+      <div class="row" style="display:flex;gap:8px;align-items:center;max-width:360px">
+        <span class="chip">充值金额</span>
+        <input class="input" type="number" value="100.00" style="width:150px" disabled />
+        <span class="chip">CNY</span>
+      </div>
+      <div style="margin-top:12px">最小充值金额: ${fmtMoney(state.site ? state.site.min_recharge : 0)}</div>
+      ${emptyState('站点未配置任何支付方式!')}`)}
+    ${card('购买套餐', `<div class="pkg-grid">${pkgs || emptyState('暂无可购买套餐')}</div>`)}
+    ${card('兑换套餐', `
+      <form data-form="redeem" style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">
+        <input class="input" name="code" placeholder="输入兑换码，例如 NYXXXXXX" style="flex:1;min-width:220px" required />
+        <button class="btn btn-primary">兑 换</button>
+      </form>`)}`;
+  }
+  NA_PAGES.shop = pageShop;
+
+  /* ---------------- 管理订单（参考站 10 列，首列勾选，标题「管理订单」） ---------------- */
+  async function pageAdminOrders(page = 1) {
+    const data = await api('/admin/orders?page=' + page);
+    const totalPages = Math.max(1, Math.ceil(data.total / (data.size || 30)));
+    const rows = data.list.length ? data.list.map((o) => `<tr>
+      <td><input type="checkbox" data-ord="${o.id}" /></td>
+      <td>${o.id}</td><td>${esc(o.username || '-')}</td>
+      <td>${fmtTime(o.created_at)}</td><td>${fmtTime(o.created_at)}</td>
+      <td>${esc(o.package_name || '-')}</td><td class="num">${fmtMoney(o.amount)}</td>
+      <td>套餐购买</td><td><span class="tag tag-green">已完成</span></td><td>-</td></tr>`).join('')
+      : `<tr><td colspan="10">${emptyState('暂无订单', 'order')}</td></tr>`;
+    return card('管理订单',
+      tb(['', '订单号', '用户', '创建时间', '支付时间', '订单信息', '金额', '类型', '状态', '操作'], rows)
+      + `<div class="card-toolbar" style="justify-content:center;margin:16px 0 0">
+        ${btn('上一页', 'order-page', page - 1).replace('<button', `<button ${page <= 1 ? 'disabled' : ''}`)}
+        <span class="muted" style="align-self:center">第 ${page} / ${totalPages} 页</span>
+        ${btn('下一页', 'order-page', page + 1).replace('<button', `<button ${page >= totalPages ? 'disabled' : ''}`)}
+      </div>`,
+      btnIcon('edit', '手动记账', 'todo') + btnIcon('trash', '删除选中', 'todo'));
+  }
+  NA_PAGES['admin/orders'] = pageAdminOrders;
 
   /* ---------------- 主页（参考站是两张「站点公告」卡） ---------------- */
   async function pageHome() {
@@ -207,8 +257,6 @@
   }, true);
 
   /* ---------------- 转发规则：工具栏补「管理分组」 ---------------- */
-  /* 参考站把「管理分组」放在顶部工具栏（搜索/刷新/统计数据 之后），
-     这里在它渲染完把按钮补进同一个 toolbar，点击复用现成的 manage-groups 行为。 */
   function patchRulesToolbar() {
     if (!/^#\/?rules/.test(location.hash || '')) return;
     const cards = Array.prototype.slice.call(document.querySelectorAll('#view .card'));
@@ -217,7 +265,6 @@
       return h && /我的转发规则/.test(h.innerText || '');
     })[0];
     if (!card) return;
-    /* 统计条里原本也有一个「管理分组」标签，和工具栏按钮重复，去掉它的点击语义 */
     const dupTag = card.querySelector('.inline-stats [data-act="manage-groups"]');
     if (dupTag) {
       dupTag.removeAttribute('data-act');
