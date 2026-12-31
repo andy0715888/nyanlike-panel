@@ -71,8 +71,9 @@ if [[ -d "$ROOT/server/data" ]]; then
   mkdir -p "$TMP/db-backup"
   cp -a "$ROOT/server/data/." "$TMP/db-backup/" 2>/dev/null || true
 fi
-rm -rf "$ROOT/server" "$ROOT/web" "$ROOT/agent"
+rm -rf "$ROOT/server" "$ROOT/web" "$ROOT/agent" "$ROOT/tools"
 cp -r "$SRC/server" "$SRC/web" "$SRC/agent" "$ROOT/"
+cp -r "$SRC/tools" "$ROOT/" 2>/dev/null || true
 cp "$SRC/web/tz2.html" "$ROOT/tz2.html" 2>/dev/null || true
 cp "$SRC/deploy.sh" "$ROOT/deploy.sh" 2>/dev/null || true
 cp "$SRC/README.md" "$ROOT/README.md" 2>/dev/null || true
