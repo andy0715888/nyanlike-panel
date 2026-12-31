@@ -1,0 +1,99 @@
+/* 与参考站（nyaa，Ant Design 5 风格）的文字规格对齐：颜色 / 字重 / 字号 / 行高
+   目标值全部按参考站实测 computed style：
+   - 表头          rgba(0,0,0,.88) / 600 / 14px / 22px
+   - 单元格正文     rgba(0,0,0,.88) / 400 / 14px / 22px
+   - 次要文本       rgba(0,0,0,.45) / 400
+   - 链接、N 个地址  #1677ff / 400 / 14px
+   - 倍率徐章       字 #389e0d / 底 #f6ffed / 边 #b7eb8f / 12px / 20px
+   - 状态 tag       12px / 20px
+*/
+
+/* ---------- 表头 ---------- */
+#view table thead th,
+#view table thead th * {
+  color: rgba(0, 0, 0, 0.88) !important;
+  font-weight: 600 !important;
+  font-size: 14px !important;
+  line-height: 22px !important;
+}
+
+/* ---------- 单元格正文 ---------- */
+#view table tbody td {
+  color: rgba(0, 0, 0, 0.88);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* 规则名：参考站是常规字重，不加粗 */
+#view .name-cell,
+#view .name-cell > div {
+  font-weight: 400 !important;
+}
+#view .name-cell .muted,
+#view .name-cell span.muted {
+  font-weight: 400 !important;
+  color: rgba(0, 0, 0, 0.45) !important;
+}
+
+/* ---------- 入口列 ---------- */
+/* 「入口:」标签在参考站是主色常规字重 */
+#view .entry-t {
+  color: rgba(0, 0, 0, 0.88) !important;
+  font-weight: 400 !important;
+}
+/* 组名 */
+#view .entry-g {
+  color: rgba(0, 0, 0, 0.88) !important;
+  font-weight: 400 !important;
+}
+/* 端口 / 暂无地址 这类次要信息 */
+#view .entry-sub,
+#view .entry-sub .muted {
+  color: rgba(0, 0, 0, 0.45) !important;
+  font-size: 14px !important;
+}
+
+/* 地址链接（N 个地址 / 域名:端口）用主题蓝 */
+#view .ny-addr-link,
+#view .addr-link,
+#view .entry-sub a {
+  color: #1677ff !important;
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  text-decoration: none;
+}
+
+/* ---------- 徐章与状态 ---------- */
+#view .rate-badge {
+  color: #389e0d !important;
+  background: #f6ffed !important;
+  border: 1px solid #b7eb8f !important;
+  font-size: 12px !important;
+  line-height: 20px !important;
+  font-weight: 400 !important;
+  border-radius: 4px;
+  padding: 0 7px;
+}
+#view .tag,
+#view .tag-green,
+#view .tag-red,
+#view .tag-gray {
+  font-size: 12px !important;
+  line-height: 20px !important;
+  font-weight: 400 !important;
+  border-radius: 4px;
+}
+
+/* ---------- 次要文本统一 ---------- */
+#view .muted {
+  color: rgba(0, 0, 0, 0.45) !important;
+}
+
+/* ---------- 分页条 ---------- */
+#rtPager,
+#rtPager span,
+#rtPager select,
+#rtPager button[data-page] {
+  color: rgba(0, 0, 0, 0.88) !important;
+  font-size: 14px !important;
+}

@@ -20,7 +20,14 @@
     return v;
   };
 
-  const table = () => document.querySelector('#view table.tb') || document.querySelector('#view table');
+  const table = () => {
+    const t = document.querySelector('#view table.tb') || document.querySelector('#view table');
+    if (!t) return null;
+    const hr = t.querySelector('thead tr');
+    /* 只接管「转发规则」那张表（表头含规则名），别把设备组表也套上分页 */
+    if (!hr || !/规则名/.test(hr.innerText || '')) return null;
+    return t;
+  };
   const col = (tr, i) => (tr.children[i] ? (tr.children[i].innerText || '').trim() : '');
   const allRows = () => {
     const t = table();
