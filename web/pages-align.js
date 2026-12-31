@@ -5,6 +5,7 @@
    目前已对齐：
      1) 我的订单       —— 去掉「用户」列（用户侧参考站没有），补「手动记账 / 删除选中」
      2) 管理邀请记录   —— 标题、8 列表头（含选择列）、行删除与批量删除
+     3) 转发规则       —— 工具栏补「管理分组」按钮（与参考站位置一致）
    ============================================================ */
 (function () {
   if (typeof NA_PAGES === 'undefined') return;
@@ -84,4 +85,32 @@
       render();
     } catch (err) { toast((err && err.message) || '删除失败'); }
   }, true);
+
+  /* ---------------- 转发规则：工具栏补「管理分组」 ---------------- */
+  /* 参考站把「管理分组」放在顶部工具栏（搜索/刷新/统计数据 之后），
+     这里在它渲染完把按钮补进同一个 toolbar，点击复用现成的 manage-groups 行为。 */
+  function patchRulesToolbar() {
+    if (!/^#\/?rules/.test(location.hash || '')) return;
+    const cards = Array.prototype.slice.call(document.querySelectorAll('#view .card'));
+    const card = cards.filter((c) => {
+      const h = c.querySelector('.card-h h2');
+      return h && /我的转发规则/.test(h.innerText || '');
+    })[0];
+    if (!card) return;
+    const tb = card.querySelector('.card-toolbar');
+    if (!tb || tb.querySelector('[data-act="manage-groups"]')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.setAttribute('data-act', 'manage-groups');
+    btn.innerHTML = (typeof ico === 'function' ? ico('gear') : '') + ' 管理分组';
+    tb.appendChild(btn);
+  }
+  const viewEl = document.getElementById('view');
+  if (viewEl) {
+    new MutationObserver(() => { try { patchRulesToolbar(); } catch (e) {} })
+      .observe(viewEl, { childList: true, subtree: true });
+  }
+  window.addEventListener('hashchange', () => setTimeout(patchRulesToolbar, 120));
+  setTimeout(patchRulesToolbar, 1500);
 })();
