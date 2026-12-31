@@ -24,10 +24,29 @@ module.exports = (api) => {
   const gneed = {
     user_groups: "TEXT DEFAULT ''", connect_addr: "TEXT DEFAULT ''", restrict_out: "TEXT DEFAULT ''",
     direct_policy: "TEXT DEFAULT 'optional'", udp_smart: 'INTEGER DEFAULT 1', hide_probe: "TEXT DEFAULT 'none'",
+    /* nyaa 的「高级编辑」编辑的就是这段 config JSON；allowed_in / down_sec / fallback_group 是编辑弹窗里的出口字段 */
+    config: "TEXT DEFAULT '{}'", allowed_in: "TEXT DEFAULT ''", down_sec: 'INTEGER DEFAULT 60',
+    fallback_group: 'INTEGER DEFAULT 0',
   };
   for (const [c, def] of Object.entries(gneed)) {
     if (!gcols.has(c)) db.exec(`ALTER TABLE device_groups ADD COLUMN ${c} ${def}`);
   }
+
+  /* 迁移：nyaa 导入时把设备组 config JSON 整段写进了 note，这里搬到 config，note 恢复成真正的备注 */
+  try {
+    const rows = db.prepare("SELECT id,note,config FROM device_groups WHERE note LIKE '{%'").all();
+    for (const r of rows) {
+      let obj = null;
+      try { obj = JSON.parse(r.note); } catch (e) { obj = null; }
+      if (!obj || typeof obj !== 'object') continue;
+      const cur = String(r.config || '').trim();
+      if (!cur || cur === '{}') {
+        db.prepare('UPDATE device_groups SET config = ?, note = ? WHERE id = ?').run(JSON.stringify(obj, null, 2), '', r.id);
+      } else {
+        db.prepare('UPDATE device_groups SET note = ? WHERE id = ?').run('', r.id);
+      }
+    }
+  } catch (e) { /* 老库无 config 列时忽略 */ }
 
   /* 规则表补充字段（nyaa 添加规则弹窗里的高级选项） */
   const rcols = new Set(db.prepare('PRAGMA table_info(rules)').all().map((c) => c.name));
@@ -117,26 +136,62 @@ module.exports = (api) => {
   });
 
   /* 设备组的完整字段（nyaa 同款编辑弹窗使用） */
+  const cfgStr = (v) => {
+    if (v == null) return '{}';
+    if (typeof v === 'string') return v.trim() || '{}';
+    try { return JSON.stringify(v, null, 2); } catch (e) { return '{}'; }
+  };
   const devGroupBody = (b) => [
     String(b.name || '新节点'), String(b.role || 'in'), String(b.port_range || ''),
     Number(b.multiplier || 1), String(b.note || ''), Number(b.sort || 0),
     String(b.user_groups || ''), String(b.connect_addr || ''), String(b.restrict_out || ''),
     String(b.direct_policy || 'optional'), b.udp_smart === false || b.udp_smart === 0 ? 0 : 1,
     String(b.hide_probe || 'none'),
+    cfgStr(b.config), String(b.allowed_in || ''), Number(b.down_sec || 60), Number(b.fallback_group || 0),
   ];
   on('POST', '/api/v1/admin/devices/groups/create', (ctx) => {
     if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
     const info = db.prepare(`INSERT INTO device_groups(name,role,port_range,multiplier,note,sort,
-      user_groups,connect_addr,restrict_out,direct_policy,udp_smart,hide_probe,token)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...devGroupBody(ctx.body), rnd(16));
+      user_groups,connect_addr,restrict_out,direct_policy,udp_smart,hide_probe,
+      config,allowed_in,down_sec,fallback_group,token)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...devGroupBody(ctx.body), rnd(16));
     ok(ctx.res, { id: Number(info.lastInsertRowid) });
   });
   on('PUT', '/api/v1/admin/devices/groups/:id/form', (ctx) => {
     if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
     db.prepare(`UPDATE device_groups SET name=?,role=?,port_range=?,multiplier=?,note=?,sort=?,
-      user_groups=?,connect_addr=?,restrict_out=?,direct_policy=?,udp_smart=?,hide_probe=?
+      user_groups=?,connect_addr=?,restrict_out=?,direct_policy=?,udp_smart=?,hide_probe=?,
+      config=?,allowed_in=?,down_sec=?,fallback_group=?
       WHERE id=?`).run(...devGroupBody(ctx.body), Number(ctx.params.id));
     ok(ctx.res, {});
+  });
+
+  /* 「高级编辑」：直接改设备组 config JSON（nyaa 同款，非法 JSON 直接拒绝） */
+  on('PUT', '/api/v1/admin/devices/groups/:id/config', (ctx) => {
+    if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
+    const raw = ctx.body && ctx.body.config;
+    const str = typeof raw === 'string' ? raw : JSON.stringify(raw == null ? {} : raw);
+    let obj;
+    try { obj = JSON.parse(str); } catch (e) { return fail(ctx.res, '输入的JSON无效。', 400); }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return fail(ctx.res, '输入的JSON无效。', 400);
+    db.prepare('UPDATE device_groups SET config = ? WHERE id = ?').run(JSON.stringify(obj, null, 2), Number(ctx.params.id));
+    ok(ctx.res, {});
+  });
+
+  /* 「查看节点配置（调试用）」：nyaa 用 /api/v1/client/config_v2?token= 直接新窗口打开原始配置 */
+  on('GET', '/api/v1/client/config_v2', (ctx) => {
+    const t = String((ctx.query && ctx.query.token) || '');
+    const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(t);
+    if (!g) return fail(ctx.res, 'token 无效', 401);
+    let cfg = {};
+    try { cfg = JSON.parse(g.config || '{}'); } catch (e) { cfg = {}; }
+    ok(ctx.res, Object.assign({}, cfg, {
+      group_id: g.id, name: g.name, role: g.role, port_range: g.port_range, multiplier: g.multiplier,
+      protocol: cfg.protocol || g.protocol || 'none',
+      tunnel_port: Number(cfg.tunnel_port || g.tunnel_port || 0), tunnel_sni: cfg.sni || g.tunnel_sni || '',
+      connect_addr: g.connect_addr || '', allowed_in: g.allowed_in || '', allowed_out: g.restrict_out || '',
+      down_sec: Number(g.down_sec || 60), fallback_group: Number(g.fallback_group || 0),
+    }));
   });
 
   /* 「添加规则」弹窗用：可选入口设备组（带倍率与设备数，用于「无设备」标记） */
