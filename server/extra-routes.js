@@ -1,6 +1,6 @@
 'use strict';
-/* 补充接口：nyaa「管理 > 推送通知」与「管理 > 邀请记录」对应的数据来源。
-   由 ws-routes.js 末尾 require 进来，避免改动 server.js 的路由注册表。 */
+/* 补充接口：nyaa「管理 > 推送通知」与「管理 > 邀请记录」对应的数据来源，
+   另含设备组拖拽排序的保存接口。由 ws-routes.js 末尾 require 进来，避免改动 server.js 的路由注册表。 */
 
 module.exports = (api) => {
   const { db, on, ok, fail, now } = api;
@@ -54,6 +54,16 @@ module.exports = (api) => {
     if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
     db.prepare('DELETE FROM notices WHERE id = ?').run(Number(ctx.params.id));
     ok(ctx.res, {});
+  });
+
+  /* 设备组拖拽排序：按前端行顺序写 sort（1..n），列表接口按 sort 排序即可持久 */
+  on('POST', '/api/v1/admin/devices/groups/sort', (ctx) => {
+    if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
+    const ids = ((ctx.body && ctx.body.ids) || []).map(Number).filter(Boolean);
+    if (!ids.length) return fail(ctx.res, '缺少 ids');
+    const up = db.prepare('UPDATE device_groups SET sort = ? WHERE id = ?');
+    ids.forEach((id, i) => up.run(i + 1, id));
+    ok(ctx.res, { count: ids.length });
   });
 
   /* 邀请记录：用户维度（本人邀请的） */
