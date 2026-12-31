@@ -38,14 +38,17 @@
 }
 
 /* ---------- 入口列 ---------- */
+/* 「入口:」标签在参考站是主色常规字重 */
 #view .entry-t {
   color: rgba(0, 0, 0, 0.88) !important;
   font-weight: 400 !important;
 }
+/* 组名 */
 #view .entry-g {
   color: rgba(0, 0, 0, 0.88) !important;
   font-weight: 400 !important;
 }
+/* 端口 / 暂无地址 这类次要信息 */
 #view .entry-sub,
 #view .entry-sub .muted {
   color: rgba(0, 0, 0, 0.45) !important;
@@ -139,4 +142,78 @@
   padding: 0 7px !important;
   border-radius: 4px !important;
   font-weight: 400 !important;
+}
+
+/* ---------- 用户管理表增强（排序 caret / 筛选漏斗 / 显示列 / 分页） ---------- */
+#view [data-ut-caret],
+#view [data-ut-funnel] {
+  cursor: pointer;
+  margin-left: 6px;
+  font-size: 11px;
+  opacity: 0.45;
+  user-select: none;
+}
+#view [data-ut-caret] {
+  letter-spacing: 0;
+}
+#view .ut-colwrap {
+  position: relative;
+  display: inline-block;
+}
+#view .btn-dashed {
+  border-style: dashed;
+}
+#view .ut-panel {
+  background: #fff;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  padding: 6px;
+  min-width: 170px;
+  max-height: 340px;
+  overflow: auto;
+  font-size: 13px;
+}
+#view .ut-panel-list {
+  display: flex;
+  flex-direction: column;
+}
+#view .ut-ck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  color: rgba(0, 0, 0, 0.88);
+  cursor: pointer;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+#view .ut-ck:hover {
+  background: #f5f7fa;
+}
+#view .ut-ck input {
+  margin: 0;
+  cursor: pointer;
+}
+#view .ut-panel-foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 8px 4px 2px;
+}
+#view .ut-pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 16px 4px 0;
+  font-size: 14px;
+  color: rgba(0, 0, 0, 0.88);
+}
+#view .ut-pager .btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 14px;
 }
