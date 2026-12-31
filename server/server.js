@@ -266,10 +266,14 @@ function ruleCount(userId) {
 function userExpired(u) { return u.expired_at > 0 && u.expired_at < now(); }
 function trafficExceeded(u) { return u.traffic_total > 0 && u.traffic_used >= u.traffic_total; }
 
+const BANNED_PORTS = [22, 23, 25, 53, 80, 443, 3306, 6379, 8080];
+
+/* 端口随机分配（与 nyaa 一致：新建规则时在端口范围内随机挑一个未占用的，不做连续递增） */
 function allocatePort(group, excludeId) {
   const range = String(group.port_range || '10000-60000').split('-');
-  const lo = Number(range[0]) || 10000;
-  const hi = Number(range[1]) || 60000;
+  const lo = Math.max(1, Number(range[0]) || 10000);
+  const hi = Math.min(65535, Number(range[1]) || 60000);
+  const span = Math.max(0, hi - lo);
   const taken = new Set();
   const rows = db.prepare(`SELECT id, port, relay_port FROM rules
     WHERE (group_id = ? OR out_group_id = ?) AND id != ?`).all(group.id, group.id, excludeId || 0);
@@ -277,9 +281,15 @@ function allocatePort(group, excludeId) {
     if (r.port) taken.add(r.port);
     if (r.relay_port) taken.add(r.relay_port);
   }
+  const pick = () => (span > 0 ? lo + Math.floor(Math.random() * (span + 1)) : lo);
+  for (let i = 0; i < 500; i++) {
+    const p = pick();
+    if (taken.has(p) || BANNED_PORTS.includes(p)) continue;
+    return p;
+  }
+  /* 端口段几乎用满时，退回线性扫描兜底 */
   for (let p = lo; p <= hi; p++) {
-    if (taken.has(p)) continue;
-    if ([22, 23, 25, 53, 80, 443, 3306, 6379, 8080].includes(p)) continue;
+    if (taken.has(p) || BANNED_PORTS.includes(p)) continue;
     return p;
   }
   return 0;
