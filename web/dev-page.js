@@ -25,6 +25,22 @@ body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{ba
 
   const linesOf = (g) => String((g && g.connect_addr) || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 
+  /* 备注：从 nyaa 迁移过来的 note 里存的是原始 config JSON，这里压缩成可读摘要 */
+  function noteText(g) {
+    const raw = String((g && g.note) || '').trim();
+    if (!raw.startsWith('{')) return raw;
+    try {
+      const c = JSON.parse(raw);
+      const parts = [];
+      if (c.protocol) parts.push('协议 ' + c.protocol);
+      if (c.direct_policy != null) parts.push('直出策略 ' + c.direct_policy);
+      if (c.udp_smart_bind != null) parts.push('UDP智能 ' + (c.udp_smart_bind ? '开' : '关'));
+      if (Array.isArray(c.chain)) parts.push('链式 ' + c.chain.length + ' 级');
+      if (c.connect_type) parts.push('连接 ' + c.connect_type);
+      return parts.join(' · ');
+    } catch (e) { return ''; }
+  }
+
   /* 地址列表弹窗（与 nyaa 一致：标题「地址列表」，底部只有「知道了」） */
   function addrModal(g, port) {
     const lines = linesOf(g);
@@ -70,7 +86,7 @@ body.dark .dev-table .tb td:last-child,body.dark .dev-table .tb th:last-child{ba
       <td class="num">${g.multiplier}</td>
       <td class="num">${fmtGB(g.used_bytes)}</td>
       <td class="num"><span class="badge-dot ${g.online ? 'on' : ''}"></span>${g.online}</td>
-      <td class="muted note-cell" title="${esc(g.note || '')}">${esc(g.note || '')}</td>
+      <td class="muted note-cell" title="${esc(g.note || '')}">${esc(noteText(g))}</td>
       <td>
         ${btnIcon('camera', '对接', 'device-cmd', g.id, 'btn-sm')}
         ${iconBtn('key', 'regen-token', g.id, '重置密钥')}
