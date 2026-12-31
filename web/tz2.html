@@ -76,7 +76,7 @@ td.num,th.num{text-align:center}
   'use strict';
   var API = '/api/v1';
   var token = localStorage.getItem('nl_token') || '';
-  var state = { group: 'all', data: null, install: {}, timer: 0 };
+  var state = { group: 'all', data: null, install: {}, timer: 0, live: null };
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
@@ -164,6 +164,29 @@ td.num,th.num{text-align:center}
       });
   }
 
+  /* 实时推送：与 nyaa 节点状态页一致走 WebSocket，收到推送直接重渲染（节点每 2 秒上报，页面跟着动） */
+  function connectWs() {
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    var url = proto + location.host + '/api/v1/ws/monitor?token=' + encodeURIComponent(token);
+    var ws;
+    try { ws = new WebSocket(url); } catch (e) { return; }
+    state.live = ws;
+    ws.onmessage = function (ev) {
+      var m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (!m || m.type !== 'monitor' || !m.data) return;
+      state.data = m.data;
+      var y = window.scrollY;
+      render();
+      window.scrollTo(0, y);
+    };
+    ws.onclose = function () {
+      state.live = null;
+      if (!document.hidden) setTimeout(connectWs, 3000);
+    };
+    ws.onerror = function () { try { ws.close(); } catch (e) {} };
+  }
+
   function findDev(id) {
     var groups = (state.data || {}).groups || [];
     for (var i = 0; i < groups.length; i++) {
@@ -216,8 +239,14 @@ td.num,th.num{text-align:center}
   if (!token) { location.href = '/'; return; }
   $('loading').classList.add('hide');
   load();
+  connectWs();
   clearInterval(state.timer);
-  state.timer = setInterval(function () { if (!document.hidden) load(); }, 15000);
+  /* ws 正常时靠推送刷新；断了才退回 2 秒轮询兜底 */
+  state.timer = setInterval(function () {
+    if (document.hidden) return;
+    if (state.live && state.live.readyState === 1) return;
+    load();
+  }, 2000);
 })();
 </script>
 </body>
