@@ -7,6 +7,11 @@
 (function () {
   let STATE = null;
 
+  /* 先把可点的视觉提示挂上（不等状态回来，弹窗一出现就是手型 + 悬停下划线） */
+  const style = document.createElement('style');
+  style.textContent = '.tls-hint{cursor:pointer}.tls-hint:hover{text-decoration:underline}';
+  document.head.appendChild(style);
+
   const label = () => (STATE && STATE.enabled ? 'TLS 入站: 已开启' : 'TLS 入站: 未开启');
   const esc2 = (s) => String(s == null ? '' : s).replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
