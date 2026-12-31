@@ -53,7 +53,8 @@ module.exports = (api) => {
     const maxSort = db.prepare('SELECT MAX(sort) m FROM rules WHERE user_id = ?').get(u.id).m || 0;
     const info = db.prepare(`INSERT INTO rules(user_id,name,group_id,port,target_addr,target_port,protocol,status,tag,sort,created_at,note,speed_mbps,out_group_id,relay_port)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(u.id, String(b.name || '未命名').slice(0, 40), group.id, port, addr, tport, protocol, 'active',
+      .run(u.id, String(b.name || '未命名').slice(0, 40), group.id, port, addr, tport, protocol,
+        (b.status === 'paused' || b.status === 0 || b.status === '0' ? 'paused' : 'active'),
         String(b.tag || ''), maxSort + 1, now(), String(b.note || ''), speed, outGroupId, relayPort);
     ok(ctx.res, { id: info.lastInsertRowid, port, relay_port: relayPort });
   });
@@ -84,8 +85,10 @@ module.exports = (api) => {
     }
     if (!outGroupId) relayPort = 0;
     const speed = b.speed_mbps === undefined ? (r.speed_mbps || 0) : Math.max(0, Number(b.speed_mbps || 0));
-    db.prepare('UPDATE rules SET name=?, group_id=?, port=?, target_addr=?, target_port=?, protocol=?, tag=?, note=?, speed_mbps=?, out_group_id=?, relay_port=? WHERE id=?')
-      .run(String(b.name ?? r.name).slice(0, 40), group.id, port, taddr, tport, protocol,
+    const status = b.status === undefined ? r.status
+      : (b.status === 'paused' || b.status === 0 || b.status === '0' ? 'paused' : 'active');
+    db.prepare('UPDATE rules SET name=?, group_id=?, port=?, target_addr=?, target_port=?, protocol=?, status=?, tag=?, note=?, speed_mbps=?, out_group_id=?, relay_port=? WHERE id=?')
+      .run(String(b.name ?? r.name).slice(0, 40), group.id, port, taddr, tport, protocol, status,
         String(b.tag ?? r.tag), String(b.note ?? r.note), speed, outGroupId, relayPort, r.id);
     ok(ctx.res, {});
   });
