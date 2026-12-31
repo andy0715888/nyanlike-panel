@@ -204,12 +204,21 @@
   }
 
   /* ---------- 数据 ---------- */
+  /* 后端单页最多 100 条，这里分批拉全，避免用户超过 100 后列表不全 */
   async function fetchUsers() {
     if (fetching) return;
     fetching = true;
     try {
-      const d = await api('/admin/users?page=1&size=100');
-      users = d.list || [];
+      const all = [];
+      let total = 0;
+      for (let p = 1; p <= 30; p += 1) {
+        const d = await api('/admin/users?page=' + p + '&size=100');
+        const list = d.list || [];
+        total = Number(d.total || 0);
+        list.forEach((u) => all.push(u));
+        if (list.length < 100 || all.length >= total) break;
+      }
+      users = all;
       paint();
     } catch (e) {
       toast(e.message || '加载失败', 'err');
