@@ -87,6 +87,13 @@ module.exports = (api) => {
     ok(ctx.res, { list: rows });
   });
 
+  /* 邀请记录：管理端删除单条 */
+  on('DELETE', '/api/v1/admin/invites/:id', (ctx) => {
+    if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
+    const r = db.prepare('DELETE FROM invites WHERE id = ?').run(Number(ctx.params.id));
+    ok(ctx.res, { removed: Number(r.changes || 0) });
+  });
+
   /* ===== TLS 入站（站点级） =====
      site 表 key=tls_entry，值形如 {"enabled":true,"domain":"*.example.com","port":443,"mode":"acme"}
      规则页「TLS 入站: 未开启」点开就是这个面板；管理员可改，普通用户只读。 */
@@ -141,5 +148,15 @@ module.exports = (api) => {
     if (!u) return fail(ctx.res, '用户不存在', 404);
     const r = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     ok(ctx.res, { username: u.username, removed: Number(r.changes || 0) });
+  });
+
+  /* 管理端：清空流量（设备组维度，group_id 省略即全站） */
+  on('POST', '/api/v1/admin/clear-traffic', (ctx) => {
+    if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
+    const gid = ctx.body && ctx.body.group_id ? Number(ctx.body.group_id) : 0;
+    const r = gid
+      ? db.prepare('UPDATE rules SET used_bytes = 0, raw_bytes = 0 WHERE group_id = ?').run(gid)
+      : db.prepare('UPDATE rules SET used_bytes = 0, raw_bytes = 0').run();
+    ok(ctx.res, { cleared: Number(r.changes || 0), group_id: gid || null });
   });
 };
