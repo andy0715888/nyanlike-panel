@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const PORT = Number(process.env.PORT || 8080);
-const VERSION = '20261230';
+const VERSION = '20261231';
 const GB = 1024 ** 3;
 const DAY = 86400000;
 
@@ -322,6 +322,8 @@ const api = {
 
 require('./admin-routes')(api);
 require('./agent-routes')(api);
+/* 规则诊断（面板下发 → 节点真实 TCP connect → 回收） */
+require('./diag-routes')(api);
 
 /* ---------------- dispatcher ---------------- */
 function matchRoute(r, method, pathname) {
