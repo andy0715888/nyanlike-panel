@@ -5,16 +5,18 @@ set -e
 
 SERVER=""
 TOKEN=""
+INTERVAL="2"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --server) SERVER="$2"; shift 2 ;;
     --token) TOKEN="$2"; shift 2 ;;
+    --interval) INTERVAL="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
 
 if [[ -z "$SERVER" || -z "$TOKEN" ]]; then
-  echo "用法: bash install.sh --server http://面板地址:8080 --token 设备组密钥"
+  echo "用法: bash install.sh --server http://面板地址:8080 --token 设备组密钥 [--interval 2]"
   exit 1
 fi
 SERVER="${SERVER%/}"
@@ -102,7 +104,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=$(command -v node) /opt/nyanlike-agent/agent.js --server $SERVER --token $TOKEN
+ExecStart=$(command -v node) /opt/nyanlike-agent/agent.js --server $SERVER --token $TOKEN --interval $INTERVAL
 Restart=always
 RestartSec=5
 LimitNOFILE=65535
@@ -120,7 +122,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/nyanlike-agent
-ExecStart=$(command -v node) /opt/nyanlike-agent/tunneld.js --server $SERVER --token $TOKEN
+ExecStart=$(command -v node) /opt/nyanlike-agent/tunneld.js --server $SERVER --token $TOKEN --interval 5
 Restart=always
 RestartSec=5
 LimitNOFILE=65535
@@ -135,4 +137,4 @@ systemctl enable --now nyanlike-tunnel >/dev/null 2>&1 || systemctl restart nyan
 sleep 1
 systemctl --no-pager --full status nyanlike-agent | head -n 12 || true
 systemctl --no-pager --full status nyanlike-tunnel | head -n 12 || true
-echo "对接完成：节点会在数秒内上线，规则由面板自动下发（直出走 agent，隧道走 tunneld）。"
+echo "对接完成：节点约 2 秒一次上报状态，规则由面板自动下发（直出走 agent，隧道走 tunneld）。"
