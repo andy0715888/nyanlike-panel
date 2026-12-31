@@ -1,5 +1,5 @@
 'use strict';
-/* 管理端路由：仪表盘、站点、用户、用户组、套餐、订单、兑换码、设备组、规则总览、邀请 */
+/* 管理端路由：仪表盘、站点、用户、用户组、套餐、订单、兑换码、设备组、规则总览 */
 module.exports = (api) => {
   const { db, on, ok, fail, siteAll, siteSet, siteGet, publicUser, now, rnd, hashPw,
     PORT, trafficFactor } = api;
@@ -199,13 +199,23 @@ module.exports = (api) => {
     ok(ctx.res, {});
   });
 
+  /* 对接命令里的面板地址：优先站点设置，其次当前访问域名，保证复制出去就能用 */
+  function panelBase(ctx) {
+    const hostHdr = String(ctx.req.headers['x-forwarded-host'] || ctx.req.headers.host || '').split(',')[0].trim();
+    const protoHdr = String(ctx.req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const fromHost = hostHdr ? `${protoHdr || 'http'}://${hostHdr}` : '';
+    const saved = String(siteGet('panel_url', '') || '').replace(/\/+$/, '');
+    if (saved && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(saved)) return saved;
+    return fromHost || saved || `http://127.0.0.1:${PORT}`;
+  }
+
   on('GET', '/api/v1/admin/devices', (ctx) => {
     if (!adminOnly(ctx)) return;
     const gs = db.prepare('SELECT * FROM device_groups ORDER BY sort, id').all();
+    const panel = panelBase(ctx);
     const list = gs.map((g) => {
       const devs = db.prepare('SELECT * FROM devices WHERE group_id = ? ORDER BY id').all(g.id);
       const used = db.prepare('SELECT SUM(used_bytes) s FROM rules WHERE group_id = ?').get(g.id).s || 0;
-      const panel = siteGet('panel_url', `http://127.0.0.1:${PORT}`);
       return Object.assign({}, g, {
         online: devs.filter((d) => d.last_seen > now() - 60000).length,
         total: devs.length,
@@ -257,13 +267,5 @@ module.exports = (api) => {
     if (!adminOnly(ctx)) return;
     db.prepare('DELETE FROM rules WHERE id = ?').run(Number(ctx.params.id));
     ok(ctx.res, {});
-  });
-
-  on('GET', '/api/v1/admin/invites', (ctx) => {
-    if (!adminOnly(ctx)) return;
-    const rows = db.prepare(`SELECT i.*, a.username inviter, b.username invitee FROM invites i
-      LEFT JOIN users a ON a.id = i.inviter_id LEFT JOIN users b ON b.id = i.invitee_id
-      ORDER BY i.id DESC LIMIT 200`).all();
-    ok(ctx.res, { list: rows });
   });
 };
