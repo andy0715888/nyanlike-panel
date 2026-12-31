@@ -1,6 +1,6 @@
 /* ============================================================
-   NyanLike 隧道 UI 补丁（设备组：协议 / 隧道端口 / 隧道 SNI）
-   不改 pages-v3.js 主体，只在编辑弹窗里追加字段，并在提交时合并进 body。
+   NyanLike 隧道 UI（设备组：协议 / 隧道端口 / 隧道 SNI）
+   不改 pages-v3.js 主体：弹窗里追加字段，保存后单独 PUT 隧道参数。
    ============================================================ */
 (function () {
   'use strict';
@@ -29,6 +29,17 @@
     }).join('');
   }
 
+  function fill(vals) {
+    var form = document.getElementById('modalForm');
+    if (!form || !vals) return;
+    var p = form.querySelector('[name="tunnel_protocol"]');
+    var tp = form.querySelector('[name="tunnel_port"]');
+    var sni = form.querySelector('[name="tunnel_sni"]');
+    if (p) p.value = String(vals.protocol || 'none');
+    if (tp) tp.value = Number(vals.tunnel_port || 0) || 0;
+    if (sni) sni.value = String(vals.tunnel_sni || '');
+  }
+
   function inject() {
     var form = document.getElementById('modalForm');
     if (!form || form.querySelector('[name="tunnel_protocol"]')) return;
@@ -47,39 +58,61 @@
     else form.appendChild(box);
   }
 
-  /* 1) 记录当前编辑的是哪个设备组，并在弹窗渲染后插字段 */
+  function readFields() {
+    var form = document.getElementById('modalForm');
+    if (!form) return null;
+    var p = form.querySelector('[name="tunnel_protocol"]');
+    if (!p) return null;
+    var tp = form.querySelector('[name="tunnel_port"]');
+    var sni = form.querySelector('[name="tunnel_sni"]');
+    return {
+      protocol: p.value || 'none',
+      tunnel_port: Number((tp && tp.value) || 0) || 0,
+      tunnel_sni: ((sni && sni.value) || '').trim(),
+    };
+  }
+
+  /* 1) 打开弹窗后插字段；编辑已有设备组时拉一次现有隧道参数 */
   function wrapOpen() {
     if (!window.openDeviceGroupModal || window.openDeviceGroupModal.__wrapped) return;
     var orig = window.openDeviceGroupModal;
     var wrapped = function (g) {
       curGroup = g || null;
       var r = orig.apply(this, arguments);
-      try { inject(); } catch (e) { console.warn('[tunnel-ui]', e); }
+      try {
+        inject();
+        if (g && g.id && window.api) {
+          window.api('/admin/devices/groups/' + g.id + '/tunnel').then(function (v) {
+            fill(v || {});
+          }).catch(function () {});
+        }
+      } catch (e) { console.warn('[tunnel-ui]', e); }
       return r;
     };
     wrapped.__wrapped = true;
     window.openDeviceGroupModal = wrapped;
   }
 
-  /* 2) 提交时把三个字段并进 body（pages-v3 的 onOk 只读它认识的字段） */
+  /* 2) 设备组保存成功后，把隧道参数单独存一下 */
   function wrapApi() {
     if (!window.api || window.api.__tunnelWrapped) return;
     var orig = window.api;
+    var raw = orig;
     var wrapped = function (url, opt) {
-      try {
-        if (typeof url === 'string' && /\/admin\/devices\/groups\/(create|\d+\/form)/.test(url) && opt && opt.body && typeof opt.body === 'object') {
-          var form = document.getElementById('modalForm');
-          var p = form && form.querySelector('[name="tunnel_protocol"]');
-          if (p) {
-            opt.body.protocol = p.value || 'none';
-            var tp = form.querySelector('[name="tunnel_port"]');
-            opt.body.tunnel_port = Number((tp && tp.value) || 0) || 0;
-            var sni = form.querySelector('[name="tunnel_sni"]');
-            opt.body.tunnel_sni = ((sni && sni.value) || '').trim();
-          }
-        }
-      } catch (e) { console.warn('[tunnel-ui]', e); }
-      return orig.apply(this, arguments);
+      var isSave = typeof url === 'string' && /\/admin\/devices\/groups\/(create|\d+\/form)/.test(url);
+      var fields = isSave ? readFields() : null;
+      var p = orig.apply(this, arguments);
+      if (isSave && fields && p && typeof p.then === 'function') {
+        var m = /groups\/(\d+)\/form/.exec(url);
+        return p.then(function (res) {
+          var gid = m ? Number(m[1]) : (res && res.id);
+          if (!gid) return res;
+          return raw('/admin/devices/groups/' + gid + '/tunnel', { method: 'PUT', body: fields })
+            .then(function () { return res; })
+            .catch(function () { return res; });
+        });
+      }
+      return p;
     };
     wrapped.__tunnelWrapped = true;
     window.api = wrapped;
@@ -88,9 +121,8 @@
   function boot() {
     wrapOpen();
     wrapApi();
-    /* 页面首次渲染可能晚于本脚本 */
-    setTimeout(function () { wrapOpen(); wrapApi(); }, 300);
-    setTimeout(function () { wrapOpen(); wrapApi(); }, 1200);
+    setTimeout(function () { wrapOpen(); wrapApi(); }, 400);
+    setTimeout(function () { wrapOpen(); wrapApi(); }, 1500);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
