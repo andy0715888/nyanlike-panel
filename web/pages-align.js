@@ -6,11 +6,17 @@
      1) 我的订单       —— 去掉「用户」列（用户侧参考站没有），补「手动记账 / 删除选中」
      2) 管理邀请记录   —— 标题、8 列表头（含选择列）、行删除与批量删除
      3) 转发规则       —— 工具栏补「管理分组」按钮（与参考站位置一致）
+     4) 用户管理       —— 筛选面板左对齐列头、宽度不超出列宽
    ============================================================ */
 (function () {
   if (typeof NA_PAGES === 'undefined') return;
   if (window.__pagesAlign) return;
   window.__pagesAlign = true;
+
+  /* 筛选面板挂 body 上，宽度按列宽算好的；强制 border-box，免得内边距把它撑宽压到隔壁列 */
+  const styleFix = document.createElement('style');
+  styleFix.textContent = '.ut-panel{box-sizing:border-box!important}.ut-panel input{box-sizing:border-box!important}';
+  document.head.appendChild(styleFix);
 
   /* ---------------- 我的订单 ---------------- */
   async function pageOrders() {
