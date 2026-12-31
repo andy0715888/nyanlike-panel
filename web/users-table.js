@@ -93,8 +93,10 @@
       list.sort((a, b) => {
         const x = sortVal(a, st.key);
         const y = sortVal(b, st.key);
+        const x2 = typeof x === 'number' ? x : 0;
+        const y2 = typeof y === 'number' ? y : 0;
         const r = typeof x === 'number' && typeof y === 'number'
-          ? x - y
+          ? x2 - y2
           : String(x).localeCompare(String(y), 'zh-Hans-CN');
         return st.dir === 1 ? r : -r;
       });
@@ -108,7 +110,12 @@
     if (k === 'name') return `<td>${esc(userName(u))}</td>`;
     if (k === 'exp') return `<td>${timeTxt(u.expired_at)}</td>`;
     if (k === 'traffic') {
-      return `<td class="num"><span style="color:#722ed1">${gbTxt(u.traffic_used)}</span> / ${u.traffic_total ? gbTxt(u.traffic_total) : '不限'}</td>`;
+      /* 与参考站一致：只有「已用 ≥ 总量」时整段才用 blueviolet，其余是普通正文色 */
+      const used = Number(u.traffic_used || 0);
+      const total = Number(u.traffic_total || 0);
+      const full = total > 0 && used >= total;
+      const txt = `${gbTxt(used)} / ${total ? gbTxt(total) : '不限'}`;
+      return `<td class="num">${full ? `<span style="color:blueviolet">${txt}</span>` : txt}</td>`;
     }
     if (k === 'pkg') {
       return `<td>${esc(u.package_name || '-')}${u.package_id ? ` <span class="muted">(#${u.package_id})</span>` : ''}</td>`;
@@ -230,10 +237,12 @@
   function closePanels() {
     Array.prototype.forEach.call(document.querySelectorAll('.ut-panel'), (el) => el.remove());
   }
-  /* 面板挂到 body 上按锚点定位，避免被 .table-wrap 的 overflow 裁掉 */
+  /* 面板挂到 body 上按锚点定位，避免被 .table-wrap 的 overflow 裁掉
+     锚点用整列 th 的左边缘，这样搜索框与所在列对齐，不会压在相邻列上 */
   function placePanel(box, anchor) {
     document.body.appendChild(box);
-    const r = anchor.getBoundingClientRect();
+    const host = anchor.closest('th') || anchor;
+    const r = host.getBoundingClientRect();
     const w = 200;
     box.style.position = 'fixed';
     box.style.top = Math.round(r.bottom + 6) + 'px';
