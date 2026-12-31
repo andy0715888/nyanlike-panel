@@ -44,6 +44,8 @@
     var form = document.getElementById('modalForm');
     if (!form || form.querySelector('[name="tunnel_protocol"]')) return;
     var g = curGroup || {};
+    /* 协议/隧道端口/SNI 是出口（含链式出口）字段，入口组不显示，避免与 nyaa 入口弹窗字段不一致 */
+    if (g.role && g.role !== 'out' && g.role !== 'chain') return;
     var box = document.createElement('div');
     box.className = 'ny-tunnel-fields';
     box.innerHTML =
