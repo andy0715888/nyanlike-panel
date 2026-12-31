@@ -59,10 +59,20 @@ info "Node 版本: $(node -v)"
 # ---------- 下载源码 ----------
 info "下载面板源码 $REPO"
 TMP=$(mktemp -d)
-curl -fsSL "https://github.com/${REPO}/archive/refs/heads/main.tar.gz" -o "$TMP/panel.tar.gz"
+# 用最新 commit 的 SHA 下载，避免 CDN 缓存到旧源码
+SHA=$(curl -fsSL "https://api.github.com/repos/${REPO}/commits/main" 2>/dev/null | grep -m1 '"sha"' | sed -E 's/.*"sha" *: *"([0-9a-f]{40})".*/\1/' || true)
+if [[ -n "$SHA" ]]; then
+  info "目标版本 ${SHA:0:7}"
+  curl -fsSL "https://github.com/${REPO}/archive/${SHA}.tar.gz" -o "$TMP/panel.tar.gz"
+else
+  warn "取不到最新版本号，回退到 main 分支"
+  curl -fsSL "https://github.com/${REPO}/archive/refs/heads/main.tar.gz" -o "$TMP/panel.tar.gz"
+fi
 tar -xzf "$TMP/panel.tar.gz" -C "$TMP"
-SRC=$(find "$TMP" -maxdepth 1 -type d -name '*-main' | head -n1)
-if [[ -z "$SRC" ]]; then warn "源码包解压失败"; exit 1; fi
+SRCBIN=$(find "$TMP" -maxdepth 3 -type d -name server | head -n1)
+SRC=""
+if [[ -n "$SRCBIN" ]]; then SRC=$(dirname "$SRCBIN"); fi
+if [[ -z "$SRC" || ! -d "$SRC/web" ]]; then warn "源码包解压失败"; exit 1; fi
 
 # ---------- 保留数据库（升级不丢数据） ----------
 mkdir -p "$ROOT"
