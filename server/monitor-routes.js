@@ -202,6 +202,8 @@ module.exports = (api) => {
       .filter((g) => g.role === 'in' || g.role === 'in_direct' || (g.role === 'out' && allowOut));
     const list = gs.map((g) => ({
       id: g.id, name: g.name, role: g.role, port_range: g.port_range, multiplier: g.multiplier,
+      protocol: g.protocol || 'none',
+      tunnel_port: Number(g.tunnel_port || 0), tunnel_sni: g.tunnel_sni || '',
       devices: db.prepare('SELECT COUNT(*) c FROM devices WHERE group_id = ?').get(g.id).c || 0,
       online: db.prepare('SELECT COUNT(*) c FROM devices WHERE group_id = ? AND last_seen > ?')
         .get(g.id, now() - ONLINE_MS).c || 0,
