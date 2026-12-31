@@ -8,6 +8,15 @@ module.exports = (api) => {
   /* 节点监控路由（设备指标 + /monitor 页面数据） */
   require('./monitor-routes')(api);
 
+  /* 隧道参数：协议 / 隧道端口 / 隧道 SNI 补在设备组上（旧库自动补列） */
+  for (const sql of [
+    "ALTER TABLE device_groups ADD COLUMN protocol TEXT DEFAULT 'none'",
+    'ALTER TABLE device_groups ADD COLUMN tunnel_port INTEGER DEFAULT 0',
+    "ALTER TABLE device_groups ADD COLUMN tunnel_sni TEXT DEFAULT ''",
+  ]) { try { db.exec(sql); } catch (e) {} }
+  const groupTunnel = (gid) => db.prepare('SELECT protocol,tunnel_port,tunnel_sni FROM device_groups WHERE id = ?').get(Number(gid))
+    || { protocol: 'none', tunnel_port: 0, tunnel_sni: '' };
+
   const clientIp = (ctx) => (ctx.req.headers['x-real-ip'] || ctx.req.socket.remoteAddress || '').replace('::ffff:', '');
 
   on('POST', '/api/v1/agent/hello', (ctx) => {
@@ -29,38 +38,74 @@ module.exports = (api) => {
     });
   });
 
+  /* 设备组隧道参数（前端 tunnel-ui.js 读写） */
+  on('GET', '/api/v1/admin/devices/groups/:id/tunnel', (ctx) => {
+    if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
+    ok(ctx.res, groupTunnel(ctx.params.id));
+  });
+  on('PUT', '/api/v1/admin/devices/groups/:id/tunnel', (ctx) => {
+    if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
+    const b = ctx.body || {};
+    db.prepare('UPDATE device_groups SET protocol=?, tunnel_port=?, tunnel_sni=? WHERE id=?')
+      .run(String(b.protocol || 'none'), Number(b.tunnel_port || 0), String(b.tunnel_sni || ''), Number(ctx.params.id));
+    ok(ctx.res, {});
+  });
+
   on('GET', '/api/v1/agent/config', (ctx) => {
     const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(String(ctx.query.token || ''));
     if (!g) return fail(ctx.res, 'token 无效', 401);
-    /* 入口规则：若配置了出口节点，目标改写为「出口设备IP:中转端口」 */
+    const DEF_TP = { tls: 8443, tls_simple: 8443, ws: 8080, http: 8081 };
     const entries = db.prepare(`SELECT r.*, u.speed_mbps user_speed FROM rules r
       LEFT JOIN users u ON u.id = r.user_id
       WHERE r.group_id = ? AND r.status = 'active'`).all(g.id);
     const rules = [];
+    const tunnelRules = [];
     const pending = [];
     for (const r of entries) {
-      let addr = r.target_addr, port = r.target_port;
+      let addr = r.target_addr, port = r.target_port, tunnel = null;
       if (r.out_group_id) {
+        const og = db.prepare('SELECT * FROM device_groups WHERE id = ?').get(r.out_group_id) || {};
+        const tc = groupTunnel(r.out_group_id);
+        const proto = String(tc.protocol || 'none');
         const ip = outDeviceIp(r.out_group_id);
-        if (!ip || !r.relay_port) {
-          pending.push({ id: r.id, reason: !ip ? '出口设备离线/未接入' : '缺少中转端口' });
+        if (proto !== 'none') {
+          /* 隧道模式：这条规则不交给 agent（不做 iptables），由 tunneld 用协议封装到出口 */
+          if (!ip) { pending.push({ id: r.id, reason: '出口设备离线/未接入' }); continue; }
+          tunnel = {
+            proto, host: ip, port: Number(tc.tunnel_port || DEF_TP[proto] || 8443),
+            sni: String(tc.tunnel_sni || ''), token: String(og.token || ''),
+          };
+          tunnelRules.push({ id: r.id, port: r.port, tunnel });
           continue;
         }
+        if (!ip || !r.relay_port) { pending.push({ id: r.id, reason: !ip ? '出口设备离线/未接入' : '缺少中转端口' }); continue; }
         addr = ip; port = r.relay_port;
       }
       rules.push({
         id: r.id, port: r.port, target_addr: addr, target_port: port,
-        protocol: r.protocol, speed: ruleSpeed(r, r.user_speed), tunnel: !!r.out_group_id,
+        protocol: r.protocol, speed: ruleSpeed(r, r.user_speed), tunnel,
       });
     }
-    /* 出口中转：本机收到 relay_port 的连接后再转给最终目标 */
-    const relays = db.prepare(`SELECT r.* FROM rules r
+    /* 隧道模式：出口只开一个隧道端口（tls/ws/http），规则目标按 handshake 里的 rule id 查本地表 */
+    const gtc = groupTunnel(g.id);
+    const gp = String(gtc.protocol || 'none');
+    const tunnels = gp !== 'none' ? [{ proto: gp, port: Number(gtc.tunnel_port || DEF_TP[gp] || 8443) }] : [];
+    /* 隧道模式下出口仍需要「rule id -> 真实目标」这张表（不开放端口，只按握手查表） */
+    const targets = {};
+    if (gp !== 'none') {
+      for (const r of db.prepare(`SELECT id,target_addr,target_port FROM rules
+        WHERE out_group_id = ? AND status = 'active'`).all(g.id)) {
+        targets[r.id] = `${r.target_addr}:${r.target_port}`;
+      }
+    }
+    /* 直连模式（protocol=none）：出口保留每规则 relay_port 的 DNAT 老通道 */
+    const relays = gp !== 'none' ? [] : db.prepare(`SELECT r.* FROM rules r
       WHERE r.out_group_id = ? AND r.status = 'active' AND r.relay_port > 0`).all(g.id)
       .map((r) => ({
         id: r.id, port: r.relay_port, target_addr: r.target_addr, target_port: r.target_port,
-        protocol: r.protocol, speed: 0, tunnel: true,
+        protocol: r.protocol, speed: 0, tunnel: false,
       }));
-    ok(ctx.res, { rules, relays, pending, role: g.role, multiplier: g.multiplier, server_time: now() });
+    ok(ctx.res, { rules, tunnel_rules: tunnelRules, relays, tunnels, targets, pending, role: g.role, multiplier: g.multiplier, server_time: now() });
   });
 
   on('POST', '/api/v1/agent/report', (ctx) => {
