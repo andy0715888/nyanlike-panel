@@ -95,6 +95,93 @@ module.exports = (api) => {
     ok(ctx.res, { invite_code: code });
   });
 
+  /* ===== 推送通知配置（Telegram 通道 + 设备离线通知） =====
+     site 表 key=push_config，结构：
+     {telegram:{enabled,token,webhook},
+      offline:{grace:{enabled,value},keep:{enabled,value},groups:{"<groupId>":{grace:{...},keep:{...}}}}} */
+  const PUSH_KEY = 'push_config';
+  const defPush = {
+    telegram: { enabled: false, token: '', webhook: '' },
+    offline: {
+      grace: { enabled: false, value: 20 },
+      keep: { enabled: false, value: 86400 },
+      groups: {}
+    }
+  };
+  const readPush = () => {
+    const row = db.prepare('SELECT value FROM site WHERE key = ?').get(PUSH_KEY);
+    let cfg = null;
+    try { cfg = JSON.parse((row && row.value) || 'null'); } catch (e) { cfg = null; }
+    if (!cfg || typeof cfg !== 'object') return JSON.parse(JSON.stringify(defPush));
+    const d = JSON.parse(JSON.stringify(defPush));
+    const t = cfg.telegram || {};
+    d.telegram.enabled = !!t.enabled;
+    d.telegram.token = String(t.token || '');
+    d.telegram.webhook = String(t.webhook || '');
+    const o = cfg.offline || {};
+    ['grace', 'keep'].forEach((k) => {
+      const src = o[k] || {};
+      d.offline[k] = {
+        enabled: !!src.enabled,
+        value: Math.max(1, Number(src.value) || d.offline[k].value)
+      };
+    });
+    const gs = o.groups && typeof o.groups === 'object' ? o.groups : {};
+    Object.keys(gs).forEach((gid) => {
+      const g = gs[gid] || {};
+      d.offline.groups[gid] = {
+        grace: { enabled: !!(g.grace && g.grace.enabled), value: Math.max(1, Number(g.grace && g.grace.value) || 20) },
+        keep: { enabled: !!(g.keep && g.keep.enabled), value: Math.max(1, Number(g.keep && g.keep.value) || 86400) }
+      };
+    });
+    return d;
+  };
+
+  on('GET', '/api/v1/admin/push-config', (ctx) => {
+    if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
+    ok(ctx.res, readPush());
+  });
+
+  on('PUT', '/api/v1/admin/push-config', (ctx) => {
+    if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
+    const b = ctx.body || {};
+    const cur = readPush();
+    const t = b.telegram;
+    if (t && typeof t === 'object') {
+      cur.telegram.enabled = !!t.enabled;
+      if (t.token !== undefined) cur.telegram.token = String(t.token || '').trim();
+      if (t.webhook !== undefined) cur.telegram.webhook = String(t.webhook || '').trim();
+      if (cur.telegram.enabled && !cur.telegram.token) return fail(ctx.res, '启用 Telegram Bot 前请先填写 Bot Token');
+    }
+    const o = b.offline;
+    if (o && typeof o === 'object') {
+      ['grace', 'keep'].forEach((k) => {
+        const src = o[k];
+        if (!src || typeof src !== 'object') return;
+        cur.offline[k].enabled = !!src.enabled;
+        if (src.value !== undefined) cur.offline[k].value = Math.max(1, Number(src.value) || cur.offline[k].value);
+      });
+      if (o.groups && typeof o.groups === 'object') {
+        Object.keys(o.groups).forEach((gid) => {
+          const g = o.groups[gid] || {};
+          ['grace', 'keep'].forEach((k) => {
+            const src = g[k];
+            if (!src || typeof src !== 'object') return;
+            const prev = (cur.offline.groups[gid] && cur.offline.groups[gid][k]) || { enabled: false, value: k === 'grace' ? 20 : 86400 };
+            cur.offline.groups[gid] = cur.offline.groups[gid] || {};
+            cur.offline.groups[gid][k] = {
+              enabled: !!src.enabled,
+              value: Math.max(1, Number(src.value === undefined ? prev.value : src.value) || prev.value)
+            };
+          });
+        });
+      }
+    }
+    db.prepare('INSERT INTO site(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+      .run(PUSH_KEY, JSON.stringify(cur));
+    ok(ctx.res, cur);
+  });
+
   /* 邀请记录：管理端全量 */
   on('GET', '/api/v1/admin/invites', (ctx) => {
     if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
