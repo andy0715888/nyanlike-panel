@@ -3,11 +3,11 @@
    基本 / 站点公告 / 支付设置 / 邀请设置（定制功能）
    参考站实测规格：
    - 卡间距 14px，卡内 flex column gap 14px
-   - 行：label 与控件各占 50%（744 容器 → 各 372），align center
-   - 输入框/下拉 372x32，padding 4px 11px，边框 #d9d9d9，圆角 6，字号 14
+   - 行：label 与控件各占 50%，align center
+   - 输入框/下拉 32 高，padding 4px 11px，边框 #d9d9d9，圆角 6，字号 14
    - 下拉箭头 antd down 12px，距右 12px
    - 开关 44x22，圆角 100px，handle 18，关闭 rgba(0,0,0,.25)，开启 #1677ff
-   - textarea 744x98 rows=4，placeholder「以 < 开头则显示为 HTML」
+   - textarea 98 高 rows=4，placeholder「以 < 开头则显示为 HTML」
    - 保存按钮 ant-btn-primary：#1677ff 底白字 63x32 圆角 6 padding 4px 15px，右对齐
    - 最小充值金额：input + "元" addon，两位小数
    - 返佣比例：label 独占一行 + 100% 宽数字框 + % 后缀
@@ -428,13 +428,34 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
   /* 接管路由表（nyaa.js 的 NA_PAGES['admin/site']，跑在 settings-pages.js 之后） */
   let hooked = false;
   function hook() {
-    if (typeof NA_PAGES === 'undefined') return false;
-    NA_PAGES['admin/site'] = pageAdminSite;
+    if (typeof NA_PAGES === 'undefined' || !NA_PAGES) return false;
+    try { NA_PAGES['admin/site'] = pageAdminSite; } catch (e) { return false; }
     hooked = true;
     return true;
   }
   if (!hook()) {
     const t = setInterval(() => { if (hook()) clearInterval(t); }, 200);
-    setTimeout(() => clearInterval(t), 8000);
+    setTimeout(() => clearInterval(t), 15000);
   }
+
+  /* 双保险：若路由表被其它脚本覆盖 / 渲染被替换，发现「站点设置」路由下没有 #nySetPage 时自行重建 */
+  let rebuilding = false;
+  async function ensurePage() {
+    if (rebuilding) return;
+    if (!/admin\/(settings|site)/.test(location.hash || '')) return;
+    const v = document.getElementById('view');
+    if (!v || v.querySelector('#nySetPage')) return;
+    rebuilding = true;
+    try {
+      const d = await api('/admin/site');
+      const site = (d && d.site) || {};
+      siteCache = site;
+      if (!PAY) PAY = { channels: parseChannels(site.pay_channels) };
+      v.innerHTML = render(site);
+      hook();
+    } catch (e) { /* 未登录等情况忽略 */ }
+    rebuilding = false;
+  }
+  setInterval(ensurePage, 600);
+  window.addEventListener('hashchange', () => setTimeout(ensurePage, 120));
 })();
