@@ -77,6 +77,24 @@ module.exports = (api) => {
     ok(ctx.res, { list: rows, total_reward: total, invite_code: ctx.user.invite_code || '' });
   });
 
+  /* 重置本人邀请码：生成新的 6 位码（不含易混淆字符），返回新码 */
+  on('POST', '/api/v1/user/invite/reset', (ctx) => {
+    if (!ctx.user) return fail(ctx.res, '请先登录', 401);
+    const AB = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const gen = () => {
+      let s = '';
+      for (let i = 0; i < 6; i++) s += AB[Math.floor(Math.random() * AB.length)];
+      return s;
+    };
+    let code = gen();
+    for (let i = 0; i < 8; i++) {
+      if (!db.prepare('SELECT id FROM users WHERE invite_code = ?').get(code)) break;
+      code = gen();
+    }
+    db.prepare('UPDATE users SET invite_code = ? WHERE id = ?').run(code, ctx.user.id);
+    ok(ctx.res, { invite_code: code });
+  });
+
   /* 邀请记录：管理端全量 */
   on('GET', '/api/v1/admin/invites', (ctx) => {
     if (!isAdmin(ctx)) return fail(ctx.res, '无权访问', 403);
