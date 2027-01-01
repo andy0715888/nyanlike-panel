@@ -22,7 +22,7 @@ html.dark #view .card-h{border-bottom-color:rgba(255,255,255,.12)}
 /* 左侧菜单文字：参考站 rgba(0,0,0,.88) / 14px / 400 */
 html:not(.dark) #menu .menu-item{color:rgba(0,0,0,.88);font-size:14px;font-weight:400}
 /* 卡片标题：参考站 16px / 600 */
-#view .card-h h2{font-size:16px;font-weight:600;color:rgba(0,0,0,.88)}
+#view .card-h h2{font-size:16px!important;font-weight:600!important;color:rgba(0,0,0,.88)}
 html.dark #view .card-h h2{color:rgba(255,255,255,.88)}
 /* 工具栏按钮内边距：参考站 .ant-btn 4px 15px */
 #view .card-toolbar .btn{padding:4px 15px}
