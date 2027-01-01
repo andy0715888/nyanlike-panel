@@ -1,19 +1,6 @@
 'use strict';
-/* 管理 > 站点设置：按参考站 nyaa 4 卡 1:1 复刻（接管 NA_PAGES['admin/site']）
+/* 管理 > 站点设置：按参考站 nyaa 4 卡 1:1 复刻（接管 NA_PAGES['admin/site'] + 兜底重建）
    基本 / 站点公告 / 支付设置 / 邀请设置（定制功能）
-   参考站实测规格：
-   - 卡间距 14px，卡内 flex column gap 14px
-   - 行：label 与控件各占 50%，align center
-   - 输入框/下拉 32 高，padding 4px 11px，边框 #d9d9d9，圆角 6，字号 14
-   - 下拉箭头 antd down 12px，距右 12px
-   - 开关 44x22，圆角 100px，handle 18，关闭 rgba(0,0,0,.25)，开启 #1677ff
-   - textarea 98 高 rows=4，placeholder「以 < 开头则显示为 HTML」
-   - 保存按钮 ant-btn-primary：#1677ff 底白字 63x32 圆角 6 padding 4px 15px，右对齐
-   - 最小充值金额：input + "元" addon，两位小数
-   - 返佣比例：label 独占一行 + 100% 宽数字框 + % 后缀
-   - 表格 th padding 16 bg #fafafa 600；空态 ant-empty 64x41 + "暂无数据"
-   - 排序列 = holder 拖拽手柄 24x24(cursor move)，操作列 = 32x32 图标按钮(edit/delete) gap 8
-   数据走 /admin/site（key-value），支付通道存 pay_channels(JSON)
 */
 (function () {
   if (window.__nySetPage) return;
@@ -138,7 +125,6 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
   st.textContent = css;
   (document.head || document.documentElement).appendChild(st);
 
-  /* 参考站真实选项（逐个下拉读出，顺序一致） */
   const OPTS_POLICY = ['无限制', '不允许邀请注册', '仅开放邀请注册'];
   const OPTS_CAPTCHA = ['无', '交互认证'];
   const OPTS_HIDEIP = ['不隐藏', '对非管理员用户隐藏', '对所有用户隐藏'];
@@ -257,7 +243,7 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
     </div>`;
   }
 
-  let PAY = null; /* 模块级缓存：重绘/切页后仍保留正在编辑的支付通道 */
+  let PAY = null;
   let siteCache = null;
 
   async function pageAdminSite() {
@@ -306,7 +292,6 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
     });
   }
 
-  /* 事件委托：页面每次重绘都不用重新绑定 */
   document.addEventListener('click', (e) => {
     if (!root() || !e.target.closest) return;
     const inPage = e.target.closest('#nySetPage');
@@ -376,7 +361,6 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
     }
   });
 
-  /* 支付通道：是否启用开关（change 委托） */
   document.addEventListener('change', (e) => {
     const cb = e.target;
     if (!cb || !cb.getAttribute || cb.getAttribute('data-pay-on') === null) return;
@@ -384,7 +368,6 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
     if (PAY && PAY.channels[i]) PAY.channels[i].enabled = !!cb.checked;
   });
 
-  /* 支付通道：按住 holder 手柄拖拽排序（原生 mouse，参考站 dnd 表行为） */
   let dragIdx = -1;
   document.addEventListener('mousedown', (e) => {
     if (!root() || !PAY) return;
@@ -425,7 +408,6 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
 
   window.addEventListener('hashchange', () => { PAY = null; siteCache = null; });
 
-  /* 接管路由表（nyaa.js 的 NA_PAGES['admin/site']，跑在 settings-pages.js 之后） */
   let hooked = false;
   function hook() {
     if (typeof NA_PAGES === 'undefined' || !NA_PAGES) return false;
@@ -434,15 +416,16 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
     return true;
   }
   if (!hook()) {
-    const t = setInterval(() => { if (hook()) clearInterval(t); }, 200);
+    const t = setInterval(() => { if (hook()) clearInterval(t); }, 150);
     setTimeout(() => clearInterval(t), 15000);
   }
 
-  /* 双保险：若路由表被其它脚本覆盖 / 渲染被替换，发现「站点设置」路由下没有 #nySetPage 时自行重建 */
+  /* 兜底：路由表被覆盖时自行重建站点设置页 */
   let rebuilding = false;
   async function ensurePage() {
     if (rebuilding) return;
     if (!/admin\/(settings|site)/.test(location.hash || '')) return;
+    if (!window.localStorage || !localStorage.getItem('nl_token')) return;
     const v = document.getElementById('view');
     if (!v || v.querySelector('#nySetPage')) return;
     rebuilding = true;
@@ -453,9 +436,10 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
       if (!PAY) PAY = { channels: parseChannels(site.pay_channels) };
       v.innerHTML = render(site);
       hook();
-    } catch (e) { /* 未登录等情况忽略 */ }
+    } catch (e) { /* 未登录等忽略 */ }
     rebuilding = false;
   }
-  setInterval(ensurePage, 600);
-  window.addEventListener('hashchange', () => setTimeout(ensurePage, 120));
+  ensurePage();
+  setInterval(ensurePage, 200);
+  window.addEventListener('hashchange', () => setTimeout(ensurePage, 60));
 })();
