@@ -9,7 +9,7 @@
    - 开关 44x22，圆角 100px，handle 18，关闭 rgba(0,0,0,.25)，开启 #1677ff
    - textarea 744x98 rows=4，placeholder「以 < 开头则显示为 HTML」
    - 保存按钮 ant-btn-primary：#1677ff 底白字 63x32 圆角 6 padding 4px 15px，右对齐
-   - 最小充值金额：372 宽 input-number-group（输入 + "元" addon），两位小数
+   - 最小充值金额：input-number-group（输入 + "元" addon），两位小数
    - 返佣比例：label 独占一行 + 100% 宽数字框 + % 后缀
    - 表格 th padding 16 bg #fafafa 600；空态 ant-empty 64x41 + "暂无数据" 14px rgba(0,0,0,.25)
    数据走 /admin/site（key-value），支付通道存 pay_channels(JSON)
@@ -22,10 +22,6 @@
   const DOWN_URI = 'data:image/svg+xml,' + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 64 896 896" fill="rgba(0,0,0,0.25)"><path d="' + DOWN_PATH + '"/></svg>'
   );
-
-  const QC_SVG = '<span class="ny-help"><svg class="ny-qc" viewBox="64 64 896 896" width="12" height="12" fill="currentColor" aria-hidden="true">'
-    + '<path d="M512 64C264.6 64 64 264.6 64 512s200.6 448 448 448 448-200.6 448-448S759.4 64 512 64zm0 820c-205.4 0-372-166.6-372-372s166.6-372 372-372 372 166.6 372 372-166.6 372-372 372z"/>'
-    + '<path d="M623.6 316.7C593.6 290.4 554 276 512 276s-81.6 14.5-111.6 40.7C369.2 344 352 380.7 352 420v7.6c0 4.4 3.6 8 8 8h48c4.4 0 8-3.6 8-8V420c0-44.1 43.1-80 96-80s96 35.9 96 80c0 31.1-22 59.6-56.1 72.7-21.2 8.1-39.2 22.3-52.1 40.9-13.1 19-19.9 41.8-19.9 64.9V620c0 4.4 3.6 8 8 8h48c4.4 0 8-3.6 8-8v-22.7a48.3 48.3 0 0130.9-44.8c59-22.7 97.1-74.7 97.1-132.5.1-39.3-17.1-76-48.3-103.3zM472 732a40 40 0 1080 0 40 40 0 10-80 0z"/></svg></span>';
 
   const EMPTY_SVG = '<svg width="64" height="41" viewBox="0 0 64 41" xmlns="http://www.w3.org/2000/svg">'
     + '<g transform="translate(0 1)" fill="none" fill-rule="evenodd">'
@@ -69,12 +65,13 @@
 #nySetPage .ny-sw input:checked+i{background:#1677ff}
 #nySetPage .ny-sw input:checked+i::after{left:24px}
 #nySetPage .ny-numgrp{display:flex;width:100%;height:32px}
-#nySetPage .ny-numgrp input{flex:1 1 auto;min-width:0;height:32px;padding:4px 11px;font-size:14px;
+#nySetPage .ny-numgrp input{flex:1 1 auto;min-width:0;max-width:none;height:32px;padding:4px 11px;font-size:14px;
   border:1px solid #d9d9d9;border-right:0;border-radius:6px 0 0 6px;box-sizing:border-box;outline:none;background:#fff;color:rgba(0,0,0,.88)}
 #nySetPage .ny-numgrp .addon{flex:0 0 auto;display:flex;align-items:center;padding:0 11px;font-size:14px;
   border:1px solid #d9d9d9;border-radius:0 6px 6px 0;background:#fafafa;color:rgba(0,0,0,.88);box-sizing:border-box}
 #nySetPage .ny-suffix{position:relative;width:100%}
 #nySetPage .ny-suffix input{padding-right:26px;max-width:none}
+#nySetPage .ny-ctl input.ny-input,#nySetPage .ny-ctl select.ny-input{max-width:none}
 #nySetPage .ny-ctl.full input.ny-input{max-width:none}
 #nySetPage .ny-suffix .suf{position:absolute;right:11px;top:50%;transform:translateY(-50%);font-size:14px;
   color:rgba(0,0,0,.88);pointer-events:none}
@@ -354,11 +351,9 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
   window.addEventListener('hashchange', () => { PAY = null; siteCache = null; });
 
   /* 接管路由表（nyaa.js 的 NA_PAGES['admin/site']，跑在 settings-pages.js 之后） */
-  let hooked = false;
   function hook() {
     if (typeof NA_PAGES === 'undefined') return false;
     NA_PAGES['admin/site'] = pageAdminSite;
-    hooked = true;
     return true;
   }
   if (!hook()) {
