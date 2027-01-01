@@ -9,9 +9,10 @@
    - 开关 44x22，圆角 100px，handle 18，关闭 rgba(0,0,0,.25)，开启 #1677ff
    - textarea 744x98 rows=4，placeholder「以 < 开头则显示为 HTML」
    - 保存按钮 ant-btn-primary：#1677ff 底白字 63x32 圆角 6 padding 4px 15px，右对齐
-   - 最小充值金额：input-number-group（输入 + "元" addon），两位小数
+   - 最小充值金额：input + "元" addon，两位小数
    - 返佣比例：label 独占一行 + 100% 宽数字框 + % 后缀
-   - 表格 th padding 16 bg #fafafa 600；空态 ant-empty 64x41 + "暂无数据" 14px rgba(0,0,0,.25)
+   - 表格 th padding 16 bg #fafafa 600；空态 ant-empty 64x41 + "暂无数据"
+   - 排序列 = holder 拖拽手柄 24x24(cursor move)，操作列 = 32x32 图标按钮(edit/delete) gap 8
    数据走 /admin/site（key-value），支付通道存 pay_channels(JSON)
 */
 (function () {
@@ -30,6 +31,16 @@
     + '<path d="M55 12.76L44.854 1.258C44.367.474 43.656 0 42.907 0H21.093c-.749 0-1.46.474-1.947 1.257L9 12.761V22h46v-9.24z"></path>'
     + '<path d="M41.613 15.931c0-1.605.994-2.93 2.227-2.931H55v18.137C55 33.26 53.68 35 52.05 35h-40.1C10.32 35 9 33.259 9 31.137V13h11.16c1.233 0 2.227 1.323 2.227 2.928v.022c0 1.605 1.005 2.901 2.237 2.901h14.752c1.232 0 2.237-1.308 2.237-2.913v-.007z" fill="#FAFAFA"></path>'
     + '</g></g></svg>';
+
+  /* 参考站 antd 图标 path 原文：file-add / edit / delete / holder */
+  const ICON_FILE_ADD = 'M854.6 288.6L639.4 73.4c-6-6-14.1-9.4-22.6-9.4H192c-17.7 0-32 14.3-32 32v832c0 17.7 14.3 32 32 32h640c17.7 0 32-14.3 32-32V311.3c0-8.5-3.4-16.7-9.4-22.7zM790.2 326H602V137.8L790.2 326zm1.8 562H232V136h302v216a42 42 0 0042 42h216v494zM544 472c0-4.4-3.6-8-8-8h-48c-4.4 0-8 3.6-8 8v108H372c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8h108v108c0 4.4 3.6 8 8 8h48c4.4 0 8-3.6 8-8V644h108c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8H544V472z';
+  const ICON_EDIT = 'M257.7 752c2 0 4-.2 6-.5L431.9 722c2-.4 3.9-1.3 5.3-2.8l423.9-423.9a9.96 9.96 0 000-14.1L694.9 114.9c-1.9-1.9-4.4-2.9-7.1-2.9s-5.2 1-7.1 2.9L256.8 538.8c-1.5 1.5-2.4 3.3-2.8 5.3l-29.5 168.2a33.5 33.5 0 009.4 29.8c6.6 6.4 14.9 9.9 23.8 9.9zm67.4-174.4L687.8 215l73.3 73.3-362.7 362.6-88.9 15.7 15.6-89zM880 836H144c-17.7 0-32 14.3-32 32v36c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-36c0-17.7-14.3-32-32-32z';
+  const ICON_DELETE = 'M360 184h-8c4.4 0 8-3.6 8-8v8h304v-8c0 4.4 3.6 8 8 8h-8v72h72v-80c0-35.3-28.7-64-64-64H352c-35.3 0-64 28.7-64 64v80h72v-72zm504 72H160c-17.7 0-32 14.3-32 32v32c0 4.4 3.6 8 8 8h60.4l24.7 523c1.6 34.1 29.8 61 63.9 61h454c34.2 0 62.3-26.8 63.9-61l24.7-523H888c4.4 0 8-3.6 8-8v-32c0-17.7-14.3-32-32-32zM731.3 840H292.7l-24.2-512h487l-24.2 512z';
+  const ICON_HOLDER = 'M300 276.5a56 56 0 1056-97 56 56 0 00-56 97zm0 284a56 56 0 1056-97 56 56 0 00-56 97zM640 228a56 56 0 10112 0 56 56 0 00-112 0zm0 284a56 56 0 10112 0 56 56 0 00-112 0zM300 844.5a56 56 0 1056-97 56 56 0 00-56 97zM640 796a56 56 0 10112 0 56 56 0 00-112 0z';
+
+  function btnIco(path) {
+    return `<span class="ico"><svg viewBox="64 64 896 896" focusable="false" fill="currentColor" aria-hidden="true"><path d="${path}"></path></svg></span>`;
+  }
 
   const css = `
 #nySetPage{display:flex;flex-direction:column;gap:14px}
@@ -81,7 +92,29 @@
 #nySetPage .ny-btn.primary{background:#1677ff;border-color:#1677ff;color:#fff}
 #nySetPage .ny-btn.primary:hover{background:#4096ff;border-color:#4096ff;color:#fff}
 #nySetPage .ny-btn.sm{height:24px;padding:0 7px;font-size:14px}
-#nySetPage .ny-tools{display:flex;align-items:center;gap:8px}
+#nySetPage .ny-tools{display:flex;align-items:center;gap:14px}
+#nySetPage .ny-btn .ico{display:inline-flex;align-items:center;width:14px;height:14px;margin-right:8px;vertical-align:-2px}
+#nySetPage .ny-btn .ico svg{width:14px;height:14px;display:block}
+#nySetPage table.ny-tb tbody tr{cursor:default}
+#nySetPage table.ny-tb tbody tr.ny-dragging{opacity:.55;background:#fafafa}
+#nySetPage table.ny-tb th.ny-c1,#nySetPage table.ny-tb td.ny-c1{width:8%}
+#nySetPage table.ny-tb th.ny-c2,#nySetPage table.ny-tb td.ny-c2{width:19%}
+#nySetPage table.ny-tb th.ny-c3,#nySetPage table.ny-tb td.ny-c3{width:19%}
+#nySetPage table.ny-tb th.ny-c4,#nySetPage table.ny-tb td.ny-c4{width:27%}
+#nySetPage table.ny-tb th.ny-c5,#nySetPage table.ny-tb td.ny-c5{width:27%}
+#nySetPage table.ny-pay{table-layout:fixed}
+#nySetPage .ny-grip{width:24px;height:24px;padding:0;border:0;border-radius:4px;background:transparent;cursor:move;
+  color:rgba(0,0,0,.88);display:inline-flex;align-items:center;justify-content:center}
+#nySetPage .ny-grip:hover{background:rgba(0,0,0,.06)}
+#nySetPage .ny-grip svg{width:14px;height:14px;display:block}
+#nySetPage .ny-ops{display:flex;align-items:center;gap:8px}
+#nySetPage .ny-iconbtn{width:32px;height:32px;padding:0;border:1px solid #d9d9d9;border-radius:6px;background:#fff;cursor:pointer;
+  color:rgba(0,0,0,.88);display:inline-flex;align-items:center;justify-content:center}
+#nySetPage .ny-iconbtn:hover{border-color:#4096ff;color:#4096ff}
+#nySetPage .ny-iconbtn svg{width:14px;height:14px;display:block}
+html.dark #nySetPage .ny-iconbtn{background:#141414;border-color:#424242;color:rgba(255,255,255,.88)}
+html.dark #nySetPage .ny-grip{color:rgba(255,255,255,.88)}
+html.dark #nySetPage table.ny-tb tbody tr.ny-dragging{background:#1d1d1d}
 #nySetPage .ny-actions{display:flex;justify-content:flex-end}
 #nySetPage .ny-table-wrap{width:100%;overflow-x:auto}
 #nySetPage table.ny-tb{width:100%;border-collapse:separate;border-spacing:0;table-layout:auto}
@@ -89,7 +122,7 @@
   text-align:left;white-space:nowrap;border:0}
 #nySetPage table.ny-tb td{padding:16px;font-size:14px;font-weight:400;color:rgba(0,0,0,.88);line-height:22px;border-bottom:1px solid #f0f0f0}
 #nySetPage table.ny-tb td[colspan]{border-bottom:0}
-#nySetPage .ny-empty{padding:32px 0;display:flex;flex-direction:column;align-items:center;gap:8px}
+#nySetPage .ny-empty{padding:48px 0;display:flex;flex-direction:column;align-items:center;gap:8px}
 #nySetPage .ny-empty-txt{font-size:14px;color:rgba(0,0,0,.25);line-height:22px}
 .ny-code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.7;width:100%;min-height:220px;
   padding:8px 11px;border:1px solid #d9d9d9;border-radius:6px;box-sizing:border-box;background:#fff;color:rgba(0,0,0,.88)}
@@ -150,13 +183,14 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
       return `<tr><td colspan="5" style="padding:0"><div class="ny-empty">${EMPTY_SVG}<div class="ny-empty-txt">暂无数据</div></div></td></tr>`;
     }
     return list.map((c, i) => `<tr data-idx="${i}">
-      <td>${i + 1}</td>
-      <td>${esc(c.type || '-')}</td>
-      <td>${esc(c.name || '-')}</td>
-      <td>${c.enabled === false ? '否' : '是'}</td>
-      <td style="white-space:nowrap">
-        <button class="ny-btn sm" data-pay="edit" data-idx="${i}">编辑</button>
-        <button class="ny-btn sm" data-pay="del" data-idx="${i}">删除</button></td></tr>`).join('');
+      <td class="ny-c1"><button class="ny-grip" data-grip="${i}" aria-label="holder"><svg viewBox="64 64 896 896" fill="currentColor" aria-hidden="true"><path d="${ICON_HOLDER}"></path></svg></button></td>
+      <td class="ny-c2">${esc(c.type || '-')}</td>
+      <td class="ny-c3">${esc(c.name || '-')}</td>
+      <td class="ny-c4"><label class="ny-sw"><input type="checkbox" data-pay-on="${i}"${c.enabled === false ? '' : ' checked'}><i></i></label></td>
+      <td class="ny-c5"><div class="ny-ops">
+        <button class="ny-iconbtn" data-pay="edit" data-idx="${i}" title="编辑"><svg viewBox="64 64 896 896" fill="currentColor" aria-hidden="true"><path d="${ICON_EDIT}"></path></svg></button>
+        <button class="ny-iconbtn" data-pay="del" data-idx="${i}" title="删除"><svg viewBox="64 64 896 896" fill="currentColor" aria-hidden="true"><path d="${ICON_DELETE}"></path></svg></button>
+      </div></td></tr>`).join('');
   }
 
   function money(v) {
@@ -198,11 +232,11 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
         <div class="ny-block">
           ${line('最小充值金额', `<div class="ny-numgrp"><input type="text" inputmode="decimal" id="stMinRecharge" value="${money(g('min_recharge', 10))}"><span class="addon">元</span></div>`)}
           <div class="ny-tools">
-            <button class="ny-btn" id="stAddPay">添加支付通道</button>
-            <button class="ny-btn" id="stEditJson">编辑支付设置 json</button>
+            <button class="ny-btn" id="stAddPay">${btnIco(ICON_FILE_ADD)}<span>添加支付通道</span></button>
+            <button class="ny-btn" id="stEditJson">${btnIco(ICON_EDIT)}<span>编辑支付设置 json</span></button>
           </div>
-          <div class="ny-table-wrap"><table class="ny-tb">
-            <thead><tr><th>排序</th><th>类型</th><th>名称</th><th>是否启用</th><th>操作</th></tr></thead>
+          <div class="ny-table-wrap"><table class="ny-tb ny-pay">
+            <thead><tr><th class="ny-c1">排序</th><th class="ny-c2">类型</th><th class="ny-c3">名称</th><th class="ny-c4">是否启用</th><th class="ny-c5">操作</th></tr></thead>
             <tbody id="stPayBody">${payRows(PAY ? PAY.channels : parseChannels(site.pay_channels))}</tbody>
           </table></div>
           <div class="ny-actions"><button class="ny-btn primary" id="stSavePay">保 存</button></div>
@@ -213,10 +247,10 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
         <div class="card-h"><h2>邀请设置 (定制功能，若需使用请咨询作者)</h2></div>
         <div class="ny-block">
           ${line('启用邀请注册', sw('stInvOn', !!g('invite_enabled', false)), { bold: true, right: true })}
-          ${line('循环返佣', sw('stInvLoop', !!g('invite_loop', false)), { bold: true, right: true, tip: '被邀请人续费时邀请人继续获得返佣' })}
+          ${line('循环返佣', sw('stInvLoop', !!g('invite_cycle_rebate', false)), { bold: true, right: true, tip: '被邀请人续费时邀请人继续获得返佣' })}
           ${line('强制绑定 Telegram', sw('stInvForceTg', !!g('invite_force_tg', false)), { bold: true, right: true, tip: '被邀请人必须绑定 Telegram' })}
           <div class="ny-line bold"><label style="flex:0 0 auto;width:auto">返佣比例 (%)</label></div>
-          <div class="ny-line"><div class="ny-ctl full"><div class="ny-suffix"><input class="ny-input" type="text" inputmode="decimal" id="stInvRate" value="${Number(g('invite_rate', 0)) || 0}"><span class="suf">%</span></div></div></div>
+          <div class="ny-line"><div class="ny-ctl full"><div class="ny-suffix"><input class="ny-input" type="text" inputmode="decimal" id="stInvRate" value="${Number(g('invite_rebate_pct', 0)) || 0}"><span class="suf">%</span></div></div></div>
           <div class="ny-actions"><button class="ny-btn primary" id="stSaveInvite">保 存</button></div>
         </div>
       </div>
@@ -335,11 +369,52 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
     if (id === 'stSaveInvite') {
       save({
         invite_enabled: q('stInvOn').checked,
-        invite_loop: q('stInvLoop').checked,
+        invite_cycle_rebate: q('stInvLoop').checked,
         invite_force_tg: q('stInvForceTg').checked,
-        invite_rate: Number(q('stInvRate').value) || 0
+        invite_rebate_pct: String(Number(q('stInvRate').value) || 0)
       }, '邀请设置已保存');
     }
+  });
+
+  /* 支付通道：是否启用开关（change 委托） */
+  document.addEventListener('change', (e) => {
+    const cb = e.target;
+    if (!cb || !cb.getAttribute || cb.getAttribute('data-pay-on') === null) return;
+    const i = Number(cb.getAttribute('data-pay-on'));
+    if (PAY && PAY.channels[i]) PAY.channels[i].enabled = !!cb.checked;
+  });
+
+  /* 支付通道：按住 holder 手柄拖拽排序（原生 mouse，参考站 dnd 表行为） */
+  let dragIdx = -1;
+  document.addEventListener('mousedown', (e) => {
+    if (!root() || !PAY) return;
+    if (e.button !== 0) return;
+    const grip = e.target && e.target.closest ? e.target.closest('.ny-grip') : null;
+    if (!grip) return;
+    const tr = grip.closest('tr[data-idx]');
+    if (!tr) return;
+    dragIdx = Number(tr.getAttribute('data-idx'));
+    tr.classList.add('ny-dragging');
+    if (e.preventDefault) e.preventDefault();
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (dragIdx < 0 || !PAY) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const tr = el && el.closest ? el.closest('#stPayBody tr[data-idx]') : null;
+    if (!tr) return;
+    const to = Number(tr.getAttribute('data-idx'));
+    if (isNaN(to) || to === dragIdx) return;
+    const it = PAY.channels.splice(dragIdx, 1)[0];
+    PAY.channels.splice(to, 0, it);
+    dragIdx = to;
+    redrawPay();
+    const nt = document.querySelector('#stPayBody tr[data-idx="' + to + '"]');
+    if (nt) nt.classList.add('ny-dragging');
+  });
+  document.addEventListener('mouseup', () => {
+    if (dragIdx < 0) return;
+    dragIdx = -1;
+    redrawPay();
   });
 
   document.addEventListener('blur', (e) => {
@@ -351,9 +426,11 @@ html.dark #nySetPage table.ny-tb td{border-color:#303030;color:rgba(255,255,255,
   window.addEventListener('hashchange', () => { PAY = null; siteCache = null; });
 
   /* 接管路由表（nyaa.js 的 NA_PAGES['admin/site']，跑在 settings-pages.js 之后） */
+  let hooked = false;
   function hook() {
     if (typeof NA_PAGES === 'undefined') return false;
     NA_PAGES['admin/site'] = pageAdminSite;
+    hooked = true;
     return true;
   }
   if (!hook()) {
