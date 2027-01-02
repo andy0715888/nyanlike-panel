@@ -28,7 +28,7 @@ const TOKEN = String(arg('token', process.env.PANEL_TOKEN || ''));
 const INTERVAL = Number(arg('interval', 15)) * 1000;
 const DRY = !!arg('dry-run', false) || process.platform === 'win32';
 const SIMULATE = !!arg('simulate', false);
-const VERSION = 'agent-20270102a';
+const VERSION = 'agent-20270102b';
 
 if (!SERVER || !TOKEN) {
   console.error('缺少参数：--server http://面板地址 --token 设备组密钥');
@@ -310,8 +310,8 @@ function collectMetrics() {
   };
 }
 
-/* ---------------- 诊断：真实 TCP connect（与 nyaa 一致，节点侧实测） ---------------- */
-function tcpPing(addr, timeoutMs = 3000) {
+/* ---------------- 诊断：真实 TCP connect（与 nyan 一致，节点侧实测） ---------------- */
+function pingOnce(addr, timeoutMs = 3000) {
   return new Promise((resolve) => {
     const s = String(addr || '').trim();
     const i = s.lastIndexOf(':');
@@ -335,6 +335,20 @@ function tcpPing(addr, timeoutMs = 3000) {
     sock.once('error', (e) => fin(false, (e && (e.code || e.message)) || '连接失败'));
     try { sock.connect(port, host); } catch (e) { fin(false, e.message); }
   });
+}
+
+/* 诊断耗时：同一目标连测 3 次取最小值。
+   单次 TCP connect 会被 SYN 重传、内核队列、瞬时拥塞抬高（同一个同机房目标能一次 2ms、
+   一次 159ms），取最小值才能像 nyan 那样给出稳定数值；连接失败（refused / 超时）不重试，
+   避免白等几个超时周期。 */
+async function tcpPing(addr, timeoutMs = 3000) {
+  let best = null;
+  for (let i = 0; i < 3; i++) {
+    const r = await pingOnce(addr, timeoutMs);
+    if (!r.ok) { if (!best) best = r; break; }
+    if (!best || r.ms < best.ms) best = r;
+  }
+  return best || { addr: String(addr || ''), ok: false, ms: -1, err: '未执行' };
 }
 
 async function runDiagTask(task) {
