@@ -42,6 +42,13 @@ html.dark #view .card-h h2{color:rgba(255,255,255,.88)}
 /* 工具栏按钮内边距：参考站 .ant-btn 4px 15px */
 #view .card-toolbar .btn{padding:4px 15px}
 
+/* 工具栏按钮行对齐：参考站用户管理/用户组/套餐/兑换码/订单页都是「左对齐、与表格首列齐平」
+   （卡片体 padding 24）；只有把分页条塞进工具栏的老页面仍右对齐。
+   这里选择器比 pager-nyaa.js 里的 #view .card-toolbar 更高一级，
+   所以即使它稍后注入 flex-end!important 也压不过，刷新首屏即最终位置，不会跳。 */
+#view .card .card-toolbar{justify-content:flex-start!important}
+#view .card .card-toolbar:has(.ny-pager){justify-content:flex-end!important}
+
 /* 表头：参考站 14px / 600 */
 #view table.tb thead th{font-size:14px;font-weight:600;color:rgba(0,0,0,.88)}
 
