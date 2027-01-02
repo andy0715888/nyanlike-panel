@@ -13,6 +13,9 @@
     s.id = CSS_ID;
     s.textContent = [
       '#drawer #menu .menu-item{margin:4px !important;padding:0 16px 0 24px !important;}',
+      /* 组内子项用纯 CSS 通用兄弟选择器定位：菜单一渲染/展开就是最终缩进，
+         不再依赖 JS 延时打标记，避免展开瞬间子项从 24px 跳到 48px 的抖动 */
+      '#drawer #menu .menu-group ~ .menu-item{padding-left:48px !important;}',
       '#drawer #menu .menu-item.ny-in-group{padding-left:48px !important;}',
       '#drawer #menu .menu-group{margin:4px !important;padding:0 12px 0 24px !important;}'
     ].join('\n');
@@ -39,7 +42,7 @@
   function schedule() {
     if (pending) return;
     pending = true;
-    setTimeout(function () { pending = false; run(); }, 80);
+    Promise.resolve().then(function () { pending = false; run(); });
   }
 
   var navEl = document.getElementById('menu');
