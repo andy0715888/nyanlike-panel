@@ -230,29 +230,31 @@ module.exports = (api) => {
     if (m.version) set('version', String(m.version).slice(0, 40));
     if (m.os) set('os', String(m.os).slice(0, 20));
 
-    /* 网卡累计字节 → 实时速率 + 累计流量（计数器回退视为重启重新起算） */
+    /* 网卡累计字节 → 实时速率 + 累计流量。三重防御，否则累计会被灌成天文数字：
+       1) agent 读不到网卡时会报 0，这种 0 不是真的归零，直接忽略样本，
+          避免下一次真实值被当成一次“整机累计”的巨额增量（这正是 13.88TB 的来源）；
+       2) 计数器回退（机器重启）只重新起算，不再把当前累计整段加进去；
+       3) 单次增量超过 100Gbps×dt 视为异常跳变（例如网卡名切换），只更新基准、不记账。 */
     const prevT = Number(d.last_metrics || 0);
     const dt = prevT > 0 && t > prevT ? (t - prevT) / 1000 : 0;
+    const MAX_BPS = 100 * 1024 * 1024 * 1024;   // 100Gbps
+    const capBytes = dt > 0 ? (MAX_BPS / 8) * dt : 0;
     const nu = num(m.net_up), nd = num(m.net_down);
     let touchedNet = false;
-    if (nu !== null) {
-      const prev = Number(d.net_up || 0);
-      const inc = prevT > 0 ? (nu >= prev ? nu - prev : nu) : 0;
-      set('traffic_up', Number(d.traffic_up || 0) + inc);
-      set('net_up', nu);
-      set('last_net_up', nu);
-      set('speed_up', dt > 0 ? Math.min(100000, (inc * 8) / dt / 1e6) : 0);
+    const accNet = (v, netCol, trafficCol, speedCol, lastCol) => {
+      if (v === null) return;
+      const prev = Number(d[netCol] || 0);
+      if (v === 0 && prev > 0) return;
+      let inc = prevT > 0 && v > prev ? v - prev : 0;
+      if (capBytes > 0 && inc > capBytes) inc = 0;
+      set(trafficCol, Number(d[trafficCol] || 0) + inc);
+      set(netCol, v);
+      set(lastCol, v);
+      set(speedCol, dt > 0 ? Math.min(100000, (inc * 8) / dt / 1e6) : 0);
       touchedNet = true;
-    }
-    if (nd !== null) {
-      const prev = Number(d.net_down || 0);
-      const inc = prevT > 0 ? (nd >= prev ? nd - prev : nd) : 0;
-      set('traffic_down', Number(d.traffic_down || 0) + inc);
-      set('net_down', nd);
-      set('last_net_down', nd);
-      set('speed_down', dt > 0 ? Math.min(100000, (inc * 8) / dt / 1e6) : 0);
-      touchedNet = true;
-    }
+    };
+    accNet(nu, 'net_up', 'traffic_up', 'speed_up', 'last_net_up');
+    accNet(nd, 'net_down', 'traffic_down', 'speed_down', 'last_net_down');
     if (touchedNet) set('last_metrics', t);
 
     db.prepare(`UPDATE devices SET ${sets.join(', ')} WHERE id = ?`).run(...vals, d.id);
