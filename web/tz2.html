@@ -5,11 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>节点状态 - NyanLike 转发面板</title>
 <style>
-:root{--text:#1f2329;--text-3:#8f959e;--border:#e5e6eb;--border-2:#dcdfe5;--card:#fff;--bg:#f7f8fa;--blue:#1677ff;--blue-l:#eef4ff;--blue-d:#2f6bd6}
+:root{--text:#1f2329;--text-3:#8f959e;--border:#e5e6eb;--border-2:#dcdfe5;--card:#fff;--bg:#f7f8fa;--blue:#1677ff;--blue-l:#eef4ff;--blue-d:#2f6bd6;--red:#e34d4d;--green:#2fa84f}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 .topbar{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;background:#fff;border-bottom:1px solid var(--border)}
-.topbar h1{margin:0;font-size:16px;font-weight:500}
 .topbar a{color:var(--text);text-decoration:none}
 .topbar .left,.topbar .right{display:flex;align-items:center;gap:14px}
 .wrap{max-width:1560px;margin:0 auto;padding:16px 20px 40px}
@@ -25,14 +24,14 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system
 .gpill{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border:1px solid var(--border-2);border-radius:999px;background:#fff;font-size:14px}
 .gpill .gid{color:var(--text-3);font-size:12px}
 .spd{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px;border-radius:999px;background:var(--blue-l);color:var(--blue-d);font-size:13px;white-space:nowrap}
-.st{width:22px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;background:#e9eaec;color:#8c8c8c}
-.st.on{background:#2fa84f;color:#fff}
-.st svg{width:13px;height:13px}
+.st{width:24px;height:24px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;background:#e9eaec;color:#8c8c8c;cursor:help}
+.st.on{background:var(--green);color:#fff}
+.st.off{background:var(--red);color:#fff}
+.st svg{width:14px;height:14px}
 .table-wrap{overflow:auto}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:9px 6px;font-size:13px;white-space:nowrap;border-bottom:1px solid #f0f1f2}
 th{font-weight:500;color:#5f6368}
-td.num,th.num{text-align:center}
 .flag{width:22px;height:15px;border-radius:2px;object-fit:cover;border:1px solid #eee;vertical-align:middle}
 .dim{color:var(--text-3)}
 .rate{line-height:1.9}
@@ -42,19 +41,25 @@ td.num,th.num{text-align:center}
 .bar .pct{position:absolute;left:0;top:0;height:20px;line-height:20px;padding:0 4px;min-width:26px;text-align:center;border-radius:3px;font-size:11px;color:#fff}
 .bar.cpu .pct{background:#e06666}.bar.ram .pct,.bar.disk .pct{background:#8e7cc3}
 .tools{display:flex;gap:6px}
-.ib{width:28px;height:28px;border:1px solid var(--border-2);background:#fff;border-radius:4px;cursor:pointer;color:#5f6368;font-size:13px;line-height:1}
+.ib{width:28px;height:28px;border:1px solid var(--border-2);background:#fff;border-radius:4px;cursor:pointer;color:#5f6368;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;padding:0}
 .ib:hover{border-color:var(--blue);color:var(--blue)}
+.ib svg{width:15px;height:15px}
+.ib.del:hover{border-color:var(--red);color:var(--red)}
 .empty{color:var(--text-3);padding:18px 0}
 .mask{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px}
 .mask.show{display:flex}
-.modal{background:#fff;border-radius:8px;width:min(520px,100%);max-height:90vh;overflow:auto}
+.modal{background:#fff;border-radius:8px;width:min(560px,100%);max-height:90vh;overflow:auto}
 .mh{padding:16px 20px;font-weight:600;border-bottom:1px solid var(--border);display:flex;justify-content:space-between}
 .mb{padding:6px 20px 18px}
 .row{display:grid;grid-template-columns:130px 1fr;gap:8px;padding:8px 0;border-bottom:1px dashed #f2f3f5}
-.mf{display:flex;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--border)}
+.mf{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--border)}
 .btn{border:1px solid var(--border-2);background:#fff;border-radius:4px;padding:5px 14px;cursor:pointer}
+.btn.danger{border-color:var(--red);color:var(--red)}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
 .tag{display:inline-block;padding:0 8px;border-radius:4px;font-size:12px;line-height:20px}
 .tag.green{background:#e8f8ee;color:#1a7f37}.tag.gray{background:#f2f3f5;color:#5f6368}
+.cmd{background:#0f172a;color:#e2e8f0;border-radius:6px;padding:10px 12px;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;white-space:pre-wrap}
+.note-in{width:100%;border:1px solid var(--border-2);border-radius:4px;padding:6px 8px;font:13px/1.5 inherit}
 .loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-3);background:rgba(255,255,255,.7)}
 .loading.hide{display:none}
 </style>
@@ -76,7 +81,7 @@ td.num,th.num{text-align:center}
   'use strict';
   var API = '/api/v1';
   var token = localStorage.getItem('nl_token') || '';
-  var state = { group: 'all', data: null, install: {}, timer: 0, live: null };
+  var state = { group: 'all', data: null, install: {}, timer: 0, live: null, confirm: null };
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
@@ -86,8 +91,17 @@ td.num,th.num{text-align:center}
   function uptime(s) { var n = Number(s || 0), d = Math.floor(n / 86400); if (d >= 1) return d + ' 天'; var h = Math.floor(n / 3600); if (h >= 1) return h + ' 小时'; return Math.floor(n / 60) + ' 分钟'; }
   function flag(c) { c = String(c || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) return '<span class="dim">-</span>'; return '<img class="flag" src="https://flagcdn.com/24x18/' + c.toLowerCase() + '.png" alt="' + c + '" loading="lazy">'; }
   function bar(v, tone) { var p = Math.max(0, Math.min(100, Number(v || 0))); return '<div class="bar ' + tone + '"><i style="width:' + p + '%"></i><span class="pct">' + p.toFixed(1) + '%</span></div>'; }
-  function icoRefresh() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>'; }
   function timeText(t) { if (!t) return '-'; var d = new Date(Number(t)); return d.toLocaleString('zh-CN', { hour12: false }); }
+  function icoVerified() { return '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6c0 5.1 3.4 9.7 8 11 4.6-1.3 8-5.9 8-11V5l-8-3zm-1.2 14.3-3.6-3.6 1.4-1.4 2.2 2.2 5-5 1.4 1.4-6.4 6.4z"/></svg>'; }
+  function icoClose() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'; }
+  function icoUpgrade() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v11M8 10l4 4 4-4M4 17v3h16v-3"/></svg>'; }
+  function icoTerminal() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>'; }
+  function icoInfo() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'; }
+  function icoDelete() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>'; }
+
+  function noteKey(id) { return 'nl_probe_note_' + id; }
+  function getNote(id) { return localStorage.getItem(noteKey(id)) || ''; }
+  function setNote(id, v) { if (v) localStorage.setItem(noteKey(id), v); else localStorage.removeItem(noteKey(id)); }
 
   function request(path, opts) {
     opts = opts || {};
@@ -103,23 +117,25 @@ td.num,th.num{text-align:center}
   }
 
   function rowsHtml(g) {
-    return g.devices.map(function (d) {
-      var cmd = state.install[g.id] || '';
+    return g.devices.map(function (d, idx) {
+      var tip = '组内编号: ' + idx + '\nOS: ' + (d.os || '-') + '\n节点端版本: ' + (d.version || '-');
+      var note = getNote(d.id);
       return '<tr>' +
-        '<td><span class="st ' + (d.online ? 'on' : '') + '">' + icoRefresh() + '</span></td>' +
+        '<td><span class="st ' + (d.online ? 'on' : 'off') + '" title="' + esc(tip) + '">' + (d.online ? icoVerified() : icoClose()) + '</span></td>' +
         '<td>' + flag(d.region4) + '</td>' +
         '<td>' + flag(d.region6) + '</td>' +
-        '<td>' + esc(d.ip4 || '-') + '</td>' +
+        '<td title="' + esc('最近在线: ' + timeText(d.last_seen)) + '">' + esc(d.ip4 || '-') + (note ? ' <span class="dim">· ' + esc(note) + '</span>' : '') + '</td>' +
         '<td class="rate"><div>' + speed(d.speed_up) + ' <span class="dim">↑</span></div><div>' + speed(d.speed_down) + ' <span class="dim">↓</span></div></td>' +
-        '<td>' + uptime(d.uptime) + '</td>' +
+        '<td title="' + esc('启动时间: ' + (d.uptime ? timeText(d.last_seen - Number(d.uptime) * 1000) : '-') + '\n最近在线: ' + timeText(d.last_seen)) + '">' + uptime(d.uptime) + '</td>' +
         '<td class="rate"><div>' + traffic(d.traffic_up) + ' <span class="dim">↑</span></div><div>' + traffic(d.traffic_down) + ' <span class="dim">↓</span></div></td>' +
         '<td>' + bar(d.cpu, 'cpu') + '</td>' +
         '<td>' + bar(d.mem, 'ram') + '</td>' +
         '<td>' + bar(d.disk, 'disk') + '</td>' +
         '<td><div class="tools">' +
-          (cmd ? '<button class="ib" data-copy="' + esc(cmd) + '" title="复制对接命令">⧉</button>' : '') +
-          '<button class="ib" data-dev="' + d.id + '" data-kind="stats" title="流量与速率">▤</button>' +
-          '<button class="ib" data-dev="' + d.id + '" data-kind="info" title="设备详情">ⓘ</button>' +
+          '<button class="ib" data-act="upgrade" data-dev="' + d.id + '" title="升级">' + icoUpgrade() + '</button>' +
+          '<button class="ib" data-act="terminal" data-dev="' + d.id + '" title="打开终端">' + icoTerminal() + '</button>' +
+          '<button class="ib" data-act="info" data-dev="' + d.id + '" title="信息 / 本地备注">' + icoInfo() + '</button>' +
+          (d.online ? '' : '<button class="ib del" data-act="delete" data-dev="' + d.id + '" title="删除">' + icoDelete() + '</button>') +
         '</div></td></tr>';
     }).join('');
   }
@@ -127,13 +143,15 @@ td.num,th.num{text-align:center}
   function render() {
     var data = state.data || { groups: [], total: 0, online: 0 };
     var all = data.groups || [];
+    var withDev = all.filter(function (g) { return Number(g.total || 0) > 0; });
     var sel = state.group || 'all';
+    if (sel !== 'all' && !withDev.some(function (g) { return String(g.id) === String(sel); })) sel = state.group = 'all';
     var shown = sel === 'all' ? all : all.filter(function (g) { return String(g.id) === String(sel); });
     var cnt = shown.reduce(function (a, g) { return a + (g.total || 0); }, 0);
     var on = shown.reduce(function (a, g) { return a + (g.online || 0); }, 0);
     var selName = sel === 'all' ? '所有分组' : (shown[0] ? shown[0].name : '');
     var pills = '<span class="pill ' + (sel === 'all' ? 'on' : '') + '" data-tab="all">所有</span>' +
-      all.map(function (g) { return '<span class="pill ' + (String(sel) === String(g.id) ? 'on' : '') + '" data-tab="' + g.id + '">' + esc(g.name) + '</span>'; }).join('');
+      withDev.map(function (g) { return '<span class="pill ' + (String(sel) === String(g.id) ? 'on' : '') + '" data-tab="' + g.id + '">' + esc(g.name) + '</span>'; }).join('');
     $('filter').innerHTML = '<span class="lbl">分组</span>' + pills;
     $('sum').textContent = selName + ': 共 ' + cnt + ' 个服务器，' + on + ' 个服务器在线';
     var html = shown.map(function (g) {
@@ -164,7 +182,6 @@ td.num,th.num{text-align:center}
       });
   }
 
-  /* 实时推送：与 nyaa 节点状态页一致走 WebSocket，收到推送直接重渲染（节点每 2 秒上报，页面跟着动） */
   function connectWs() {
     var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     var url = proto + location.host + '/api/v1/ws/monitor?token=' + encodeURIComponent(token);
@@ -190,48 +207,120 @@ td.num,th.num{text-align:center}
   function findDev(id) {
     var groups = (state.data || {}).groups || [];
     for (var i = 0; i < groups.length; i++) {
-      for (var j = 0; j < groups[i].devices.length; j++) if (String(groups[i].devices[j].id) === String(id)) return { dev: groups[i].devices[j], group: groups[i] };
+      for (var j = 0; j < groups[i].devices.length; j++) if (String(groups[i].devices[j].id) === String(id)) return { dev: groups[i].devices[j], group: groups[i], idx: j };
     }
     return {};
   }
 
-  function openModal(title, bodyHtml) {
+  function openModal(title, bodyHtml, footerHtml) {
     $('modal').innerHTML = '<div class="mh"><span>' + esc(title) + '</span><span class="ib" data-close>✕</span></div>' +
-      '<div class="mb">' + bodyHtml + '</div><div class="mf"><button class="btn" data-close>关闭</button></div>';
+      '<div class="mb">' + bodyHtml + '</div><div class="mf">' + (footerHtml || '<button class="btn" data-close>关闭</button>') + '</div>';
     $('mask').classList.add('show');
+  }
+  function closeModal() { $('mask').classList.remove('show'); state.confirm = null; }
+
+  function copyText(txt, cb) {
+    var done = function () { if (cb) cb(); };
+    if (navigator.clipboard) { navigator.clipboard.writeText(txt).then(done, function () { legacyCopy(txt); done(); }); }
+    else { legacyCopy(txt); done(); }
+  }
+  function legacyCopy(txt) {
+    var ta = document.createElement('textarea');
+    ta.value = txt; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  function openUpgrade(id) {
+    var f = findDev(id);
+    if (!f.dev) return;
+    var origin = location.origin;
+    var cmd = 'curl -fsSL ' + origin + '/agent/agent.js -o /opt/nyanlike-agent/agent.js && (systemctl restart nyanlike-agent 2>/dev/null || systemctl restart nyanpass)';
+    openModal('升级',
+      '<div class="row"><span class="dim">节点</span><div>' + esc(f.dev.ip4 || f.dev.ip || '-') + '</div></div>' +
+      '<div class="row"><span class="dim">当前版本</span><div>' + esc(f.dev.version || '-') + '</div></div>' +
+      '<div class="row"><span class="dim">升级命令</span><div class="cmd">' + esc(cmd) + '</div></div>',
+      '<button class="btn" data-close>关闭</button><button class="btn primary" data-copy-cmd="' + esc(cmd) + '">复制命令</button>');
+  }
+
+  function openTerminal(id) {
+    var f = findDev(id);
+    if (!f.dev) return;
+    var ip = f.dev.ip4 || f.dev.ip || '';
+    var cmd = 'ssh root@' + ip;
+    openModal('打开终端',
+      '<div class="row"><span class="dim">节点</span><div>' + esc(ip || '-') + '</div></div>' +
+      '<div class="row"><span class="dim">状态</span><div>' + (f.dev.online ? '<span class="tag green">在线</span>' : '<span class="tag gray">离线</span>') + '</div></div>' +
+      '<div class="row"><span class="dim">SSH 命令</span><div class="cmd">' + esc(cmd) + '</div></div>' +
+      '<div class="row"><span class="dim">说明</span><div class="dim">网页内嵌终端尚未接入，先用 SSH 登录；接入后可在此直接打开。</div></div>',
+      '<button class="btn" data-close>关闭</button><button class="btn primary" data-copy-cmd="' + esc(cmd) + '">复制命令</button>');
+  }
+
+  function openInfo(id) {
+    var f = findDev(id);
+    if (!f.dev) return;
+    var d = f.dev, g = f.group;
+    var row = function (k, v) { return '<div class="row"><span class="dim">' + k + '</span><div>' + v + '</div></div>'; };
+    openModal('信息 / 本地备注',
+      row('所属分组', esc(g.name) + ' (ID: ' + g.id + ')') +
+      row('组内编号', String(f.idx)) +
+      row('出口 IP', esc(d.ip4 || '-')) + row('IPv6', esc(d.ip6 || '-')) +
+      row('地区', esc(d.region4 || '-') + (d.region6 ? ' / ' + esc(d.region6) : '')) +
+      row('Agent 版本', esc(d.version || '-')) + row('系统', esc(d.os || '-')) +
+      row('在线状态', d.online ? '<span class="tag green">在线</span>' : '<span class="tag gray">离线</span>') +
+      row('最近在线', timeText(d.last_seen)) +
+      row('CPU / RAM / 存储', Number(d.cpu || 0).toFixed(1) + '% / ' + Number(d.mem || 0).toFixed(1) + '% / ' + Number(d.disk || 0).toFixed(1) + '%') +
+      row('本地备注', '<input class="note-in" id="noteIn" placeholder="给这台机器写个备注（只存在本浏览器）" value="' + esc(getNote(d.id)) + '">'),
+      '<button class="btn" data-close>关闭</button><button class="btn primary" data-save-note="' + d.id + '">保存备注</button>');
+  }
+
+  function openDelete(id) {
+    var f = findDev(id);
+    if (!f.dev) return;
+    var d = f.dev;
+    state.confirm = { act: 'delete', id: d.id };
+    openModal('删除机器信息',
+      '<div class="row"><span class="dim">节点</span><div>' + esc(d.ip4 || d.ip || '-') + '</div></div>' +
+      '<div class="row"><span class="dim">影响</span><div class="dim">只删除面板里这条机器记录，不会卸载节点程序。</div></div>' +
+      (d.online ? '<div class="row"><span class="dim">注意</span><div style="color:#e34d4d">该机器仍在线，删除后它一联系面板就会重新出现。</div></div>' : ''),
+      '<button class="btn" data-close>取 消</button><button class="btn danger" data-do-delete="' + d.id + '">删 除</button>');
+  }
+
+  function doDelete(id) {
+    return request('/admin/devices/' + id, { method: 'DELETE' }).then(function () {
+      closeModal();
+      var groups = (state.data || {}).groups || [];
+      for (var i = 0; i < groups.length; i++) {
+        var k = groups[i].devices.findIndex(function (x) { return String(x.id) === String(id); });
+        if (k >= 0) { groups[i].devices.splice(k, 1); groups[i].total = groups[i].devices.length; groups[i].online = groups[i].devices.filter(function (x) { return x.online; }).length; break; }
+      }
+      render();
+    }).catch(function (e) { openModal('删除失败', '<div class="row"><span class="dim">原因</span><div>' + esc(e.message) + '</div></div>'); });
   }
 
   document.addEventListener('click', function (e) {
     var tab = e.target.closest('[data-tab]');
     if (tab) { state.group = tab.getAttribute('data-tab'); render(); return; }
-    if (e.target.closest('[data-close]') || e.target === $('mask')) { $('mask').classList.remove('show'); return; }
-    var copyBtn = e.target.closest('[data-copy]');
-    if (copyBtn) {
-      var txt = copyBtn.getAttribute('data-copy');
-      if (navigator.clipboard) navigator.clipboard.writeText(txt);
-      copyBtn.textContent = '✓';
-      setTimeout(function () { copyBtn.textContent = '⧉'; }, 1200);
-      return;
+    if (e.target.closest('[data-close]') || e.target === $('mask')) { closeModal(); return; }
+    var cc = e.target.closest('[data-copy-cmd]');
+    if (cc) { copyText(cc.getAttribute('data-copy-cmd'), function () { cc.textContent = '已复制'; setTimeout(function () { cc.textContent = '复制命令'; }, 1200); }); return; }
+    var sn = e.target.closest('[data-save-note]');
+    if (sn) {
+      var inp = $('noteIn');
+      setNote(sn.getAttribute('data-save-note'), inp ? inp.value.trim() : '');
+      closeModal(); render(); return;
     }
-    var devBtn = e.target.closest('[data-dev]');
-    if (devBtn) {
-      var found = findDev(devBtn.getAttribute('data-dev'));
-      if (!found.dev) return;
-      var d = found.dev, g = found.group;
-      var row = function (k, v) { return '<div class="row"><span class="dim">' + k + '</span><div>' + v + '</div></div>'; };
-      if (devBtn.getAttribute('data-kind') === 'stats') {
-        openModal('流量与速率', row('实时速率', '↑ ' + speed(d.speed_up) + ' / ↓ ' + speed(d.speed_down)) +
-          row('累计流量（Agent 起算）', '↑ ' + traffic(d.traffic_up) + ' / ↓ ' + traffic(d.traffic_down)) +
-          row('开机时长', uptime(d.uptime)));
-      } else {
-        openModal('设备详情', row('所属分组', esc(g.name) + ' (ID: ' + g.id + ')') +
-          row('出口 IP', esc(d.ip4 || '-')) + row('IPv6', esc(d.ip6 || '-')) +
-          row('地区', esc(d.region4 || '-') + (d.region6 ? ' / ' + esc(d.region6) : '')) +
-          row('Agent 版本', esc(d.version || '-')) + row('系统', esc(d.os || '-')) +
-          row('在线状态', d.online ? '<span class="tag green">在线</span>' : '<span class="tag gray">离线</span>') +
-          row('最后上报', timeText(d.last_seen)) +
-          row('CPU / RAM / 存储', Number(d.cpu || 0).toFixed(1) + '% / ' + Number(d.mem || 0).toFixed(1) + '% / ' + Number(d.disk || 0).toFixed(1) + '%'));
-      }
+    var dd = e.target.closest('[data-do-delete]');
+    if (dd) { dd.disabled = true; doDelete(dd.getAttribute('data-do-delete')); return; }
+    var btn = e.target.closest('[data-act]');
+    if (btn) {
+      var id = btn.getAttribute('data-dev');
+      var act = btn.getAttribute('data-act');
+      if (act === 'upgrade') openUpgrade(id);
+      else if (act === 'terminal') openTerminal(id);
+      else if (act === 'info') openInfo(id);
+      else if (act === 'delete') openDelete(id);
       return;
     }
   });
@@ -241,7 +330,6 @@ td.num,th.num{text-align:center}
   load();
   connectWs();
   clearInterval(state.timer);
-  /* ws 正常时靠推送刷新；断了才退回 2 秒轮询兜底 */
   state.timer = setInterval(function () {
     if (document.hidden) return;
     if (state.live && state.live.readyState === 1) return;
