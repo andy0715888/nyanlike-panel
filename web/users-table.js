@@ -474,15 +474,18 @@
   }
 
   /* ---------- 接管：页面重绘后自动重挂 ----------
-     必须「立即」接管：原来用 setTimeout 150ms，浏览器已经把 admin.js 渲染的旧版
-     用户管理卡片画出来了，之后才换成新版，表现为刷新时先看到图1（显示列换行、
-     表头无排序箭头、列宽不同），一两秒后变成图2。改成 MutationObserver 回调里
-     同步替换，旧卡片在首帧绘制前就被换掉，看不到中间态。 */
+     刷新时先出现「图1」（显示列掉到标题下一行、表头实心三角、列宽不对），过 1~2 秒才变
+     「图2」的成因有两层：
+       1) 用 setTimeout 延后接管 —— 浏览器已经画了 admin.js 的旧卡片；
+       2) 首次进入时等 /admin/users 全量拉完才 replaceChild —— 旧卡片在屏上停留整段拉取时间。
+     所以这里改成：MutationObserver 回调里同步接管，且数据没到也先把卡片换成新版（一行「加载中…」），
+     旧卡片在首帧绘制前就被换掉。 */
   function tryTakeover() {
     const card = cardEl();
     if (!card) return;
     if (card.dataset.ut === '1') return;
     if (users) { paint(); return; }
+    paint();
     fetchUsers();
   }
 
