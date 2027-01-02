@@ -24,6 +24,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system
 .gpill{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border:1px solid var(--border-2);border-radius:999px;background:#fff;font-size:14px}
 .gpill .gid{color:var(--text-3);font-size:12px}
 .spd{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px;border-radius:999px;background:var(--blue-l);color:var(--blue-d);font-size:13px;white-space:nowrap}
+.spd svg{width:14px;height:14px}
 .st{width:24px;height:24px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;background:#e9eaec;color:#8c8c8c;cursor:help}
 .st.on{background:var(--green);color:#fff}
 .st.off{background:var(--red);color:#fff}
@@ -89,7 +90,9 @@ th{font-weight:500;color:#5f6368}
   function speed(v) { var n = Number(v || 0); if (!(n > 0)) return '0'; if (n < 1) return Math.round(n * 1000) + 'Kbps'; return n.toFixed(2) + 'Mbps'; }
   function traffic(b) { var n = Number(b || 0); if (n >= TB) return (n / TB).toFixed(2) + 'TB'; if (n >= GB) return (n / GB).toFixed(2) + 'GiB'; return (n / (1024 * 1024)).toFixed(1) + 'MiB'; }
   function uptime(s) { var n = Number(s || 0), d = Math.floor(n / 86400); if (d >= 1) return d + ' 天'; var h = Math.floor(n / 3600); if (h >= 1) return h + ' 小时'; return Math.floor(n / 60) + ' 分钟'; }
-  function flag(c) { c = String(c || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) return '<span class="dim">-</span>'; return '<img class="flag" src="https://flagcdn.com/24x18/' + c.toLowerCase() + '.png" alt="' + c + '" loading="lazy">'; }
+  function flag(c) { c = String(c || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) return '<span class="dim">未知</span>'; return '<img class="flag" src="https://flagcdn.com/24x18/' + c.toLowerCase() + '.png" alt="' + c + '" loading="lazy">'; }
+  function icoUp() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'; }
+  function icoDown() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>'; }
   function bar(v, tone) { var p = Math.max(0, Math.min(100, Number(v || 0))); return '<div class="bar ' + tone + '"><i style="width:' + p + '%"></i><span class="pct">' + p.toFixed(1) + '%</span></div>'; }
   function timeText(t) { if (!t) return '-'; var d = new Date(Number(t)); return d.toLocaleString('zh-CN', { hour12: false }); }
   function icoVerified() { return '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6c0 5.1 3.4 9.7 8 11 4.6-1.3 8-5.9 8-11V5l-8-3zm-1.2 14.3-3.6-3.6 1.4-1.4 2.2 2.2 5-5 1.4 1.4-6.4 6.4z"/></svg>'; }
@@ -124,7 +127,7 @@ th{font-weight:500;color:#5f6368}
         '<td><span class="st ' + (d.online ? 'on' : 'off') + '" title="' + esc(tip) + '">' + (d.online ? icoVerified() : icoClose()) + '</span></td>' +
         '<td>' + flag(d.region4) + '</td>' +
         '<td>' + flag(d.region6) + '</td>' +
-        '<td title="' + esc('最近在线: ' + timeText(d.last_seen)) + '">' + esc(d.ip4 || '-') + (note ? ' <span class="dim">· ' + esc(note) + '</span>' : '') + '</td>' +
+        '<td title="' + esc('最近在线: ' + timeText(d.last_seen)) + '">' + esc(d.ip4 || '-') + (d.ip6 ? ' <span class="dim">' + esc(d.ip6) + '</span>' : '') + (note ? ' <span class="dim">· ' + esc(note) + '</span>' : '') + '</td>' +
         '<td class="rate"><div>' + speed(d.speed_up) + ' <span class="dim">↑</span></div><div>' + speed(d.speed_down) + ' <span class="dim">↓</span></div></td>' +
         '<td title="' + esc('启动时间: ' + (d.uptime ? timeText(d.last_seen - Number(d.uptime) * 1000) : '-') + '\n最近在线: ' + timeText(d.last_seen)) + '">' + uptime(d.uptime) + '</td>' +
         '<td class="rate"><div>' + traffic(d.traffic_up) + ' <span class="dim">↑</span></div><div>' + traffic(d.traffic_down) + ' <span class="dim">↓</span></div></td>' +
@@ -146,7 +149,8 @@ th{font-weight:500;color:#5f6368}
     var withDev = all.filter(function (g) { return Number(g.total || 0) > 0; });
     var sel = state.group || 'all';
     if (sel !== 'all' && !withDev.some(function (g) { return String(g.id) === String(sel); })) sel = state.group = 'all';
-    var shown = sel === 'all' ? all : all.filter(function (g) { return String(g.id) === String(sel); });
+    /* 「所有」只看有设备的组：没有机器的分组连标题块都不出现（对齐 nyan） */
+    var shown = sel === 'all' ? withDev : all.filter(function (g) { return String(g.id) === String(sel); });
     var cnt = shown.reduce(function (a, g) { return a + (g.total || 0); }, 0);
     var on = shown.reduce(function (a, g) { return a + (g.online || 0); }, 0);
     var selName = sel === 'all' ? '所有分组' : (shown[0] ? shown[0].name : '');
@@ -157,8 +161,8 @@ th{font-weight:500;color:#5f6368}
     var html = shown.map(function (g) {
       return '<div class="block">' +
         '<div class="head"><span class="gpill">' + esc(g.name) + '<span class="gid">| ID: ' + g.id + '</span></span>' +
-        '<span class="spd">↑ ' + speed(g.speed_up) + '</span>' +
-        '<span class="spd">↓ ' + speed(g.speed_down) + '</span></div>' +
+        '<span class="spd">' + icoUp() + ' ' + speed(g.speed_up) + '</span>' +
+        '<span class="spd">' + icoDown() + ' ' + speed(g.speed_down) + '</span></div>' +
         (g.total ? '<div class="table-wrap"><table><thead><tr><th>状态</th><th>v4 地区</th><th>v6 地区</th><th>出口 IP</th><th>速率</th><th>开机时长</th><th>流量</th><th>CPU</th><th>RAM</th><th>存储</th><th>操作</th></tr></thead><tbody>' + rowsHtml(g) + '</tbody></table></div>'
           : '<div class="empty">该分组下还没有设备接入</div>') +
         '</div>';
