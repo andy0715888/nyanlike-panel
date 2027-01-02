@@ -1,5 +1,6 @@
 /* icon-14.js —— 图标尺寸按参考站实测统一
-   参考站侧栏菜单 svg = 14×14；顶栏：用户图标 16×16，主题/调色图标 18×18。 */
+   参考站侧栏菜单 svg = 14×14；顶栏：用户图标 16×16，主题/调色图标 18×18。
+   同时隐藏自创的右侧悬浮快捷栏（参考站没有）。 */
 (function () {
   'use strict';
   var ID = 'nyIconSizeCss';
@@ -9,7 +10,8 @@
     var s = document.createElement('style');
     s.id = ID;
     s.textContent = '#menu svg{width:14px !important;height:14px !important;}' +
-      '#topbar .menu-icon{font-size:18px;}';
+      '#topbar .menu-icon{font-size:18px;}' +
+      '.rail{display:none !important;}';
     document.head.appendChild(s);
   }
 
