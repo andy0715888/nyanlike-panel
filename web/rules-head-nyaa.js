@@ -1,7 +1,8 @@
-/* rules-head-nyaa.js —— 「我的转发规则」页头部按参考站布局
-   参考站：卡片头 65px 高、下边框 #f0f0f0；标题「我的转发规则」与「搜索规则 / 刷新 / 统计数据」
-   三个按钮同一行（按钮紧跟标题右侧，间距 12）；接着是统计 tag 行（流量 / 到期 / 规则数 tag
-   12px、高 22、底 #fafafa、1px #d9d9d9 边框、圆角 4、padding 0 7），再是按钮行（110×32、间距 13）。 */
+/* rules-head-nyaa.js —— 「我的转发规则」页头部 + 表格按参考站对齐
+   头部：卡片头 64px、下边框 #f0f0f0；标题与「搜索规则 / 刷新 / 统计数据」同行；
+       统计 tag 12px / 高 22 / #fafafa 底 / #d9d9d9 细边 / 圆角 4；按钮行 6 键一行。
+   表格：列宽 32 / 237 / 237 / 165 / 104 / 76 / 264（总 1115，超出横向滚动）；
+       td padding 16px 8px、字号 14 / 行高 22；状态 tag #f6ffed / #389e0d / #b7eb8f。 */
 (function () {
   'use strict';
   var CSS_ID = 'nyRulesHeadCss';
@@ -22,7 +23,17 @@
       '#view .card.ny-rules-head .inline-stats{margin:-16px 0 0 !important;gap:12px !important;}',
       '#view .card.ny-rules-head .kv{display:inline-flex !important;align-items:center;height:22px !important;line-height:20px !important;padding:0 7px !important;font-size:12px !important;background:#fafafa !important;border:1px solid #d9d9d9 !important;border-radius:4px !important;}',
       '#view .card.ny-rules-head .chip{height:22px !important;line-height:20px !important;padding:0 7px !important;font-size:12px !important;border-radius:4px !important;display:inline-flex;align-items:center;}',
-      '#view .card.ny-rules-head .chip:not(.on){background:transparent !important;border-color:transparent !important;color:rgba(0,0,0,.88) !important;}'
+      '#view .card.ny-rules-head .chip:not(.on){background:transparent !important;border-color:transparent !important;color:rgba(0,0,0,.88) !important;}',
+      '#view .card.ny-rules-head table{table-layout:fixed !important;width:1115px !important;min-width:1115px !important;}',
+      '#view .card.ny-rules-head thead th:nth-child(1),#view .card.ny-rules-head tbody td:nth-child(1){width:32px !important;max-width:32px !important;}',
+      '#view .card.ny-rules-head thead th:nth-child(2),#view .card.ny-rules-head tbody td:nth-child(2){width:237px !important;}',
+      '#view .card.ny-rules-head thead th:nth-child(3),#view .card.ny-rules-head tbody td:nth-child(3){width:237px !important;}',
+      '#view .card.ny-rules-head thead th:nth-child(4),#view .card.ny-rules-head tbody td:nth-child(4){width:165px !important;}',
+      '#view .card.ny-rules-head thead th:nth-child(5),#view .card.ny-rules-head tbody td:nth-child(5){width:104px !important;}',
+      '#view .card.ny-rules-head thead th:nth-child(6),#view .card.ny-rules-head tbody td:nth-child(6){width:76px !important;}',
+      '#view .card.ny-rules-head thead th:nth-child(7),#view .card.ny-rules-head tbody td:nth-child(7){width:264px !important;}',
+      '#view .card.ny-rules-head tbody td{padding:16px 8px !important;font-size:14px !important;line-height:22px !important;color:rgba(0,0,0,.88) !important;}',
+      '#view .card.ny-rules-head tbody .tag{background:#f6ffed !important;color:#389e0d !important;border:1px solid #b7eb8f !important;font-size:12px !important;height:22px !important;line-height:20px !important;padding:0 7px !important;border-radius:4px !important;display:inline-flex !important;align-items:center !important;}'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -41,7 +52,6 @@
     card.classList.add('ny-rules-head');
     css();
 
-    /* 标题行的三个按钮挪进 card-h 的 h-actions */
     var towns = [].slice.call(card.querySelectorAll('.card-toolbar'));
     var buttons = towns.reduce(function (acc, t) { return acc.concat([].slice.call(t.querySelectorAll('button'))); }, []);
     HEAD_BTNS.forEach(function (name) {
@@ -49,7 +59,6 @@
       if (b && b.parentNode !== act) act.appendChild(b);
     });
 
-    /* 管理分组：参考站是 dashed 小号按钮 94×24 */
     buttons.forEach(function (b) {
       if (btnText(b) !== '管理分组') return;
       b.style.height = '24px';
