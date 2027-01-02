@@ -71,6 +71,18 @@ module.exports = (api) => {
     });
   });
 
+  /* 删除单台设备记录（探针页掉线机器的「删除」按钮）。
+     只删面板里这条记录，不动节点上的程序；节点 agent 还在跑的话，下一次心跳会按（组, IP）
+     重新插入，页面就自动恢复显示，不需要重装。 */
+  on('DELETE', '/api/v1/admin/devices/:id', (ctx) => {
+    if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
+    const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(Number(ctx.params.id));
+    if (!d) return fail(ctx.res, '设备不存在', 404);
+    db.prepare('DELETE FROM devices WHERE id = ?').run(d.id);
+    try { db.prepare('DELETE FROM diag_tasks WHERE device_id = ?').run(d.id); } catch (e) {}
+    ok(ctx.res, { id: d.id });
+  });
+
   /* 设备组隧道参数（前端 tunnel-ui.js 读写） */
   on('GET', '/api/v1/admin/devices/groups/:id/tunnel', (ctx) => {
     if (!ctx.user || ctx.user.role !== 'admin') return fail(ctx.res, '无权访问', 403);
