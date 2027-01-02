@@ -28,7 +28,7 @@ const TOKEN = String(arg('token', process.env.PANEL_TOKEN || ''));
 const INTERVAL = Number(arg('interval', 15)) * 1000;
 const DRY = !!arg('dry-run', false) || process.platform === 'win32';
 const SIMULATE = !!arg('simulate', false);
-const VERSION = 'agent-20261231b';
+const VERSION = 'agent-20270102a';
 
 if (!SERVER || !TOKEN) {
   console.error('缺少参数：--server http://面板地址 --token 设备组密钥');
@@ -439,11 +439,25 @@ async function report() {
   /* 诊断任务通道（真实 TCP connect 回传耗时），与上报循环并行 */
   taskLoop().catch((e) => console.error('[task]', e.message));
   let tick = 0;
+  let lastVer = '';
   const syncEvery = Math.max(1, Math.round(30000 / INTERVAL));
   const loop = setInterval(async () => {
     try {
       tick++;
-      if (tick % syncEvery === 0) await sync();
+      /* 每次循环只问一个「规则版本号」（一百多字节），变了才拉 75KB 的全量 config，
+         这样面板上新建/改目标/删除规则，2~3 秒内就在本机生效；syncEvery 是给
+         没有 config_ver 接口的旧面板留的兜底（30 秒一次）。 */
+      let ver = '';
+      try {
+        const vd = await req('GET', `/api/v1/agent/config_ver?token=${encodeURIComponent(TOKEN)}`);
+        ver = String((vd && vd.ver) || '');
+      } catch (e) { ver = ''; }
+      if (ver && ver !== lastVer) {
+        lastVer = ver;
+        await sync();
+      } else if (tick % syncEvery === 0) {
+        await sync();
+      }
       await report();
       refreshIps();
       await req('POST', '/api/v1/agent/heartbeat', { token: TOKEN, metrics: collectMetrics() }).catch(() => {});
