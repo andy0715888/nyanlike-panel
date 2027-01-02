@@ -17,6 +17,22 @@ module.exports = (api) => {
   const groupTunnel = (gid) => db.prepare('SELECT protocol,tunnel_port,tunnel_sni FROM device_groups WHERE id = ?').get(Number(gid))
     || { protocol: 'none', tunnel_port: 0, tunnel_sni: '' };
 
+  /* 规则变更版本号：rules 表上挂触发器维护 rules_rev，任何增删改都会让版本 +1。
+     节点每 2 秒只问这个（一百多字节），版本变了才去拉全量 config（这组 600+ 条规则要 75KB），
+     所以新建/修改/删除规则能像 nyan 一样 2~3 秒内生效，而不是等 30 秒的定期同步。 */
+  db.exec('CREATE TABLE IF NOT EXISTS rules_rev (gid INTEGER PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 0)');
+  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_rules_rev_ins AFTER INSERT ON rules BEGIN
+    INSERT INTO rules_rev(gid,rev) VALUES(NEW.group_id,1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
+  END`);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_rules_rev_upd AFTER UPDATE ON rules BEGIN
+    INSERT INTO rules_rev(gid,rev) VALUES(NEW.group_id,1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
+    INSERT INTO rules_rev(gid,rev) VALUES(OLD.group_id,1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
+    INSERT INTO rules_rev(gid,rev) VALUES(COALESCE(NEW.out_group_id,0),1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
+  END`);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_rules_rev_del AFTER DELETE ON rules BEGIN
+    INSERT INTO rules_rev(gid,rev) VALUES(OLD.group_id,1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
+  END`);
+
   const clientIp = (ctx) => (ctx.req.headers['x-real-ip'] || ctx.req.socket.remoteAddress || '').replace('::ffff:', '');
 
   on('POST', '/api/v1/agent/hello', (ctx) => {
@@ -49,6 +65,16 @@ module.exports = (api) => {
     db.prepare('UPDATE device_groups SET protocol=?, tunnel_port=?, tunnel_sni=? WHERE id=?')
       .run(String(b.protocol || 'none'), Number(b.tunnel_port || 0), String(b.tunnel_sni || ''), Number(ctx.params.id));
     ok(ctx.res, {});
+  });
+
+  /* 轻量版本探测：节点每 2 秒问一次，变了才拉全量 config（把规则生效从 30 秒缩到 2~3 秒） */
+  on('GET', '/api/v1/agent/config_ver', (ctx) => {
+    const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(String(ctx.query.token || ''));
+    if (!g) return fail(ctx.res, 'token 无效', 401);
+    const total = db.prepare('SELECT COALESCE(SUM(rev),0) r FROM rules_rev').get().r || 0;
+    const dev = db.prepare('SELECT COUNT(*) c FROM devices').get().c || 0;
+    /* 组参数与设备数也进版本号：隧道参数改了、出口机器上下线都能触发重拉 */
+    ok(ctx.res, { ver: [total, dev, g.multiplier, g.protocol, g.tunnel_port, g.tunnel_sni, Math.floor(now() / 3600000)].join('.') });
   });
 
   on('GET', '/api/v1/agent/config', (ctx) => {
