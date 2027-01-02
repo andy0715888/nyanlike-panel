@@ -3,7 +3,7 @@
        统计 tag 12px / 高 22 / #fafafa 底 / #d9d9d9 细边 / 圆角 4；按钮行 6 键一行。
    表格：列宽 32 / 237 / 237 / 165 / 104 / 76 / 264（总 1115，超出横向滚动）；
        th / td 内边距 16（首列 16/8）；行高 83；字号 14 / 行高 22；
-       表头：前四列是上下排序箭头 12×12 rgba(0,0,0,.29)，仅「状态」列保留漏斗；
+       表头：前四列只有上下排序箭头 12×12 rgba(0,0,0,.29)，仅「状态」列保留漏斗；
        状态列是纯文字（正常深灰、已暂停蓝紫 #8a2be2），不再用彩色 tag。 */
 (function () {
   'use strict';
@@ -44,15 +44,16 @@
       '#view .card.ny-rules-head thead th > .ny-th-inner{display:flex !important;align-items:center;justify-content:space-between;width:100%;}',
       '#view .card.ny-rules-head thead th:first-child > .ny-th-inner{justify-content:center !important;}',
       '#view .card.ny-rules-head thead th:last-child > .ny-th-inner{justify-content:flex-start !important;}',
-      /* 参考站前四列只有排序箭头，没有漏斗 */
-      '#view .card.ny-rules-head thead .ny-funnel[data-col]{display:none !important;}',
+      /* 参考站前四列只有排序箭头，没有漏斗（选择列 + 规则名/入口/出口/已用流量 都隐藏漏斗） */
+      '#view .card.ny-rules-head thead th:nth-child(-n+5) .ny-funnel{display:none !important;}',
+      '#view .card.ny-rules-head thead th:nth-child(6) .ny-funnel,#view .card.ny-rules-head thead th:nth-child(6) .ny-funnel svg{width:12px !important;height:12px !important;}',
       '#view .card.ny-rules-head thead span[data-caret]{opacity:1 !important;font-size:12px !important;line-height:0 !important;color:rgba(0,0,0,.29) !important;display:inline-flex !important;align-items:center;}',
       '#view .card.ny-rules-head thead span[data-caret] .ny-sorter{display:inline-flex !important;flex-direction:column !important;line-height:0 !important;}',
       '#view .card.ny-rules-head thead span[data-caret] svg{width:12px !important;height:12px !important;opacity:1 !important;fill:currentColor !important;}',
       '#view .card.ny-rules-head thead span[data-caret] svg:first-child{margin-bottom:-3px !important;}',
       '#view .card.ny-rules-head thead span[title="筛选状态"]{opacity:1 !important;font-size:12px !important;color:rgba(0,0,0,.29) !important;display:inline-flex !important;align-items:center;}',
       '#view .card.ny-rules-head thead span[title="筛选状态"] svg{width:12px !important;height:12px !important;}',
-      /* —— 入口列两行之间 6px（与参考站 83px 行高对齐） —— */
+      /* —— 入口列两行之间的间距（与参考站 83px 行高对齐） —— */
       '#view .card.ny-rules-head tbody td:nth-child(3) .entry-sub{margin-top:6px !important;}',
       /* —— 状态列：纯文字 —— */
       '#view .card.ny-rules-head tbody td:nth-child(6) .tag{background:none !important;border:0 !important;padding:0 !important;height:auto !important;font-size:14px !important;line-height:22px !important;color:rgba(0,0,0,.88) !important;border-radius:0 !important;display:inline !important;box-shadow:none !important;}',
