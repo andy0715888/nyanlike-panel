@@ -17,21 +17,38 @@ module.exports = (api) => {
   const groupTunnel = (gid) => db.prepare('SELECT protocol,tunnel_port,tunnel_sni FROM device_groups WHERE id = ?').get(Number(gid))
     || { protocol: 'none', tunnel_port: 0, tunnel_sni: '' };
 
-  /* 规则变更版本号：rules 表上挂触发器维护 rules_rev，任何增删改都会让版本 +1。
-     节点每 2 秒只问这个（一百多字节），版本变了才去拉全量 config（这组 600+ 条规则要 75KB），
-     所以新建/修改/删除规则能像 nyan 一样 2~3 秒内生效，而不是等 30 秒的定期同步。 */
+  /* 规则变更版本号：rules 表上挂触发器维护 rules_rev，节点每 2 秒只问这个几十字节的小接口，
+     版本变了才去拉 75KB 的全量 config —— 所以新建/改目标/删规则能像 nyan 一样 2~3 秒生效。
+     注意：流量上报每 2 秒都会 UPDATE rules 的 raw_bytes/used_bytes，这类不影响下发的更新
+     必须排除，否则版本号永远在变、节点会不停拉全量。这里用 WHEN 条件只盯会改变节点行为的列。 */
   db.exec('CREATE TABLE IF NOT EXISTS rules_rev (gid INTEGER PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 0)');
-  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_rules_rev_ins AFTER INSERT ON rules BEGIN
-    INSERT INTO rules_rev(gid,rev) VALUES(NEW.group_id,1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
+  for (const t of ['trg_rules_rev_ins', 'trg_rules_rev_upd', 'trg_rules_rev_del', 'trg_users_rev_upd']) {
+    db.exec(`DROP TRIGGER IF EXISTS ${t}`);
+  }
+  const bump = (expr) => `INSERT INTO rules_rev(gid,rev) VALUES(${expr},1) ON CONFLICT(gid) DO UPDATE SET rev = rev + 1;`;
+  db.exec(`CREATE TRIGGER trg_rules_rev_ins AFTER INSERT ON rules BEGIN
+    ${bump('NEW.group_id')}
   END`);
-  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_rules_rev_upd AFTER UPDATE ON rules BEGIN
-    INSERT INTO rules_rev(gid,rev) VALUES(NEW.group_id,1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
-    INSERT INTO rules_rev(gid,rev) VALUES(OLD.group_id,1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
-    INSERT INTO rules_rev(gid,rev) VALUES(COALESCE(NEW.out_group_id,0),1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
+  db.exec(`CREATE TRIGGER trg_rules_rev_upd AFTER UPDATE ON rules
+    WHEN NEW.port IS NOT OLD.port OR NEW.target_addr IS NOT OLD.target_addr
+      OR NEW.target_port IS NOT OLD.target_port OR NEW.protocol IS NOT OLD.protocol
+      OR NEW.status IS NOT OLD.status OR NEW.group_id IS NOT OLD.group_id
+      OR NEW.out_group_id IS NOT OLD.out_group_id OR NEW.relay_port IS NOT OLD.relay_port
+      OR NEW.targets IS NOT OLD.targets
+    BEGIN
+      ${bump('NEW.group_id')}
+      ${bump('OLD.group_id')}
+      ${bump('COALESCE(NEW.out_group_id,0)')}
+    END`);
+  db.exec(`CREATE TRIGGER trg_rules_rev_del AFTER DELETE ON rules BEGIN
+    ${bump('OLD.group_id')}
   END`);
-  db.exec(`CREATE TRIGGER IF NOT EXISTS trg_rules_rev_del AFTER DELETE ON rules BEGIN
-    INSERT INTO rules_rev(gid,rev) VALUES(OLD.group_id,1) ON CONFLICT(gid) DO UPDATE SET rev=rev+1;
-  END`);
+  /* 账号限速（users.speed_mbps）改了，该用户的规则要重下发 */
+  db.exec(`CREATE TRIGGER trg_users_rev_upd AFTER UPDATE ON users
+    WHEN NEW.speed_mbps IS NOT OLD.speed_mbps
+    BEGIN
+      ${bump('0')}
+    END`);
 
   const clientIp = (ctx) => (ctx.req.headers['x-real-ip'] || ctx.req.socket.remoteAddress || '').replace('::ffff:', '');
 
@@ -67,7 +84,7 @@ module.exports = (api) => {
     ok(ctx.res, {});
   });
 
-  /* 轻量版本探测：节点每 2 秒问一次，变了才拉全量 config（把规则生效从 30 秒缩到 2~3 秒） */
+  /* 轻量版本探测：节点每 2 秒问一次，变了才拉全量 config */
   on('GET', '/api/v1/agent/config_ver', (ctx) => {
     const g = db.prepare('SELECT * FROM device_groups WHERE token = ?').get(String(ctx.query.token || ''));
     if (!g) return fail(ctx.res, 'token 无效', 401);
@@ -156,8 +173,8 @@ module.exports = (api) => {
       if (u) {
         const used = u.traffic_used + delta;
         db.prepare('UPDATE users SET traffic_used = ? WHERE id = ?').run(used, u.id);
-        db.prepare(`INSERT INTO stat_day(day,user_id,bytes) VALUES(?,?,?) ON CONFLICT(day,user_id)
-          DO UPDATE SET bytes = bytes + excluded.bytes`).run(day, u.id, delta);
+        db.prepare(`INSERT INTO stat_day(day,user_id,bytes) VALUES(?,?,?)
+           ON CONFLICT(day,user_id) DO UPDATE SET bytes = bytes + excluded.bytes`).run(day, u.id, delta);
         if (u.traffic_total > 0 && used >= u.traffic_total) {
           db.prepare(`UPDATE rules SET status = 'exceeded' WHERE user_id = ? AND status = 'active'`).run(u.id);
         }
