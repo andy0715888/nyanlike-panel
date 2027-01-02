@@ -37,12 +37,14 @@ module.exports = (api) => {
     targets: (() => { try { return JSON.parse(t.targets || '[]'); } catch (e) { return []; } })(),
   });
 
-  /* 取该设备的一个排队任务（精准匹配设备，避免串机） */
+  /* 取该设备的一个排队任务。
+     之前这里有一条「找不到自己设备就领组内任意任务」的兜底，导致多台机器互相抢任务，
+     A 机器的耗时被算到 B 机器名下（表现为同一台机器数值高高低低、时有时无），现在只允许
+     领自己的；解析不到设备（deviceId=0）的只能领未绑定设备的任务。 */
   function takeTask(gid, deviceId) {
-    let t = deviceId
+    const t = deviceId
       ? db.prepare(`SELECT * FROM diag_tasks WHERE group_id = ? AND device_id = ? AND status = 'queued' ORDER BY id LIMIT 1`).get(gid, deviceId)
-      : null;
-    if (!t) t = db.prepare(`SELECT * FROM diag_tasks WHERE group_id = ? AND status = 'queued' ORDER BY id LIMIT 1`).get(gid);
+      : db.prepare(`SELECT * FROM diag_tasks WHERE group_id = ? AND device_id = 0 AND status = 'queued' ORDER BY id LIMIT 1`).get(gid);
     if (!t) return null;
     db.prepare('UPDATE diag_tasks SET status = ?, sent_at = ?, device_id = ? WHERE id = ?')
       .run('sent', now(), deviceId || t.device_id, t.id);
@@ -58,18 +60,20 @@ module.exports = (api) => {
     if (!arr.length) waiters.delete(gid);
   }
 
-  /* 把排队任务推给正在长轮询的 agent */
+  /* 把排队任务推给正在长轮询的 agent（多个设备都挂着时要一次全推完，
+     否则第二个设备要等下一个长轮询（20 秒）才能拿到任务，结果就是迟迟不回收） */
   function dispatch(gid) {
-    const arr = waiters.get(gid) || [];
-    for (const w of arr.slice()) {
+    const arr = (waiters.get(gid) || []).slice();
+    let sent = 0;
+    for (const w of arr) {
       const t = takeTask(gid, w.deviceId);
       if (!t) continue;
       detach(gid, w);
       if (!w.res.writableEnded) ok(w.res, { task: packTask(t) });
       try { w.resolve(); } catch (e) {}
-      return true;
+      sent += 1;
     }
-    return false;
+    return sent > 0;
   }
 
   /* ---------------- Agent 端：领任务 / 回结果 ---------------- */
@@ -141,9 +145,17 @@ module.exports = (api) => {
     db.prepare('DELETE FROM diag_tasks WHERE created < ?').run(now() - 10 * 60 * 1000);
 
     for (const p of plan) {
-      const devs = db.prepare('SELECT id FROM devices WHERE group_id = ? AND last_seen > ? ORDER BY id')
-        .all(p.gid, now() - ONLINE_MS);
+      /* 只给真实公网设备发任务：本机回环、内网地址、同 IP 重复注册的都不发，
+         否则会出现一个组列出两条设备、其中一条永远不回传（弹窗里就多出一行 0/1 未回传） */
+      const devs = db.prepare(`SELECT id, ip FROM devices WHERE group_id = ? AND last_seen > ?
+        AND ip <> '' AND ip <> '127.0.0.1' AND ip <> '::1'
+        AND ip NOT LIKE '10.%' AND ip NOT LIKE '192.168.%'
+        ORDER BY id`).all(p.gid, now() - ONLINE_MS);
+      const seen = new Set();
       for (const d of devs) {
+        const key = String(d.ip || d.id);
+        if (seen.has(key)) continue;
+        seen.add(key);
         const info = db.prepare(`INSERT INTO diag_tasks(rule_id,group_id,device_id,kind,targets,status,created)
           VALUES(?,?,?,?,?,?,?)`)
           .run(Number(rule.id) || 0, p.gid, d.id, p.kind, JSON.stringify(p.targets), 'queued', now());
