@@ -1,6 +1,7 @@
 'use strict';
 /* 个人中心交互补齐（对齐参考站）：
-   1) 账户设置 → 重置密码：当前密码校验、新密码留空自动生成 12 位、两次一致性校验、调用 /user/password
+   1) 账户设置 → 重置密码：先弹二次确认「确认要重置密码吗？取 消 / 确 认」，
+      再校验当前密码、新密码留空自动生成 12 位、两次一致性校验，调用 /user/password
    2) 邀请注册 / 邀请注册链接 → 查看邀请记录（弹窗列表）、重置邀请码（新接口）、复制链接（兼容 http）
 */
 (function () {
@@ -95,13 +96,42 @@
       } finally { loading(false); }
     };
 
-    form.addEventListener('submit', submit, true);
+    form.addEventListener('submit', (e) => { e.preventDefault(); e.stopPropagation(); askConfirm(() => submit()); }, true);
     const btn = [].slice.call(form.querySelectorAll('button')).find((b) => b.textContent.trim() === '重置密码');
     if (btn) {
       btn.type = 'button';
-      btn.addEventListener('click', submit, true);
+      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); askConfirm(() => submit()); }, true);
     }
     return true;
+  }
+
+  /* 参考站是先弹确认框「确认要重置密码吗？取 消 / 确 认」 */
+  function askConfirm(fn) {
+    let cs = document.getElementById('nyPwConfirmCss');
+    if (!cs) {
+      cs = document.createElement('style');
+      cs.id = 'nyPwConfirmCss';
+      cs.textContent = [
+        '.ny-cfmask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2000;display:flex;align-items:flex-start;justify-content:center;padding-top:16vh;}',
+        '.ny-cfdlg{width:416px;max-width:calc(100vw - 32px);background:#fff;border-radius:8px;box-shadow:0 6px 16px rgba(0,0,0,.12);padding:20px 24px 16px;box-sizing:border-box;}',
+        '.ny-cftxt{font-size:14px;color:rgba(0,0,0,.88);line-height:1.6;margin-bottom:20px;}',
+        '.ny-cffoot{display:flex;justify-content:flex-end;gap:8px;}',
+        '.ny-cffoot button{height:32px;padding:0 15px;font-size:14px;border-radius:6px;border:1px solid #d9d9d9;background:#fff;color:rgba(0,0,0,.88);cursor:pointer;}'
+      ].join('\n');
+      document.head.appendChild(cs);
+    }
+    const mask = document.createElement('div');
+    mask.className = 'ny-cfmask';
+    mask.innerHTML = '<div class="ny-cfdlg"><div class="ny-cftxt">确认要重置密码吗？</div>' +
+      '<div class="ny-cffoot"><button type="button" data-a="cancel">取 消</button><button type="button" data-a="ok">确 认</button></div></div>';
+    document.body.appendChild(mask);
+    mask.addEventListener('click', (e) => {
+      if (e.target === mask) { mask.remove(); return; }
+      const b = e.target.closest('button');
+      if (!b) return;
+      mask.remove();
+      if (b.dataset.a === 'ok') fn();
+    });
   }
 
   /* ---------- 邀请记录 / 重置邀请码 ---------- */
