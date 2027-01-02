@@ -46,7 +46,9 @@
 
   function fixEmptyWords() {
     [].slice.call(document.querySelectorAll('#view .empty, #view .empty-state, #view td')).forEach(function (el) {
-      if ((el.textContent || '').trim() === '暂无订单') el.textContent = '暂无数据';
+      var t = (el.textContent || '').trim();
+      if (t === '暂无订单') el.textContent = '暂无数据';
+      else if (t === '站点未配置任何支付方式!') el.textContent = '站点未配置任何支付方式！';
     });
   }
 

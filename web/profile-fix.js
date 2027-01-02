@@ -125,11 +125,13 @@
     mask.innerHTML = '<div class="ny-cfdlg"><div class="ny-cftxt">确认要重置密码吗？</div>' +
       '<div class="ny-cffoot"><button type="button" data-a="cancel">取 消</button><button type="button" data-a="ok">确 认</button></div></div>';
     document.body.appendChild(mask);
+    const off = () => { mask.remove(); window.removeEventListener('hashchange', off); };
+    window.addEventListener('hashchange', off);
     mask.addEventListener('click', (e) => {
-      if (e.target === mask) { mask.remove(); return; }
+      if (e.target === mask) { off(); return; }
       const b = e.target.closest('button');
       if (!b) return;
-      mask.remove();
+      off();
       if (b.dataset.a === 'ok') fn();
     });
   }
