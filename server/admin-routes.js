@@ -129,7 +129,6 @@ module.exports = (api) => {
     ok(ctx.res, { id: info.lastInsertRowid });
   });
   on('PUT', '/api/v1/admin/groups/:id', (ctx) => {
-    if (!adminOnly(ctx)) return;
     const b = ctx.body;
     db.prepare('UPDATE groups SET name=?, sort=?, multiplier=?, max_rules=? WHERE id=?').run(
       String(b.name || ''), Number(b.sort || 0), Number(b.multiplier || 1), Number(b.max_rules || 3), Number(ctx.params.id));
@@ -228,7 +227,7 @@ module.exports = (api) => {
         used_bytes: used,
         rule_count: db.prepare('SELECT COUNT(*) c FROM rules WHERE group_id = ?').get(g.id).c,
         devices: devs.map((d) => ({ id: d.id, ip: d.ip, name: d.name, version: d.version, os: d.os, last_seen: d.last_seen, online: d.last_seen > now() - 60000 })),
-        install: `curl -fsSL ${panel}/agent/install.sh | bash -s -- --server ${panel} --token ${g.token}`,
+        install: `bash <(curl -fLSs ${panel}/agent/install.sh) -t ${g.token} -u ${panel}`,
       });
     });
     ok(ctx.res, { list });

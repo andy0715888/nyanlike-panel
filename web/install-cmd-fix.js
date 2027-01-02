@@ -1,29 +1,34 @@
 'use strict';
 /* ============================================================
-   节点安装命令改写层。
+   节点安装命令改写层（对齐 NyanPass 的安装体验）
    设备组页「对接 ▾ → 复制在线安装命令」原本给的是裸命令：
      mkdir -p /opt/nyanlike-agent && curl ... agent.js && node agent.js ...
    在没有装 Node 的新机器上会直接报 node: command not found。
-   这里把复制出去的文本改写成面板官方一键脚本：
-     curl -fsSL <面板>/agent/install.sh | bash -s -- --server <面板> --token <密钥> --interval 2
-   该脚本会自动装 Node（apt/dnf/yum 失败时回落官方预编译包）、iptables、openssl，
-   并写好 nyanlike-agent / nyanlike-tunnel 两个 systemd 服务。
+   这里统一改写成一条一键命令：
+     bash <(curl -fLSs <面板>/agent/install.sh) -t <密钥> -u <面板>
+   该脚本自带网络探测、Node 自举（镜像/官方双源）、iptables/openssl、BBR、systemd 与卸载脚本。
+   同时把页面上「离线部署」弹窗里显示的旧命令一起替换，保证看到的就是复制的。
    ============================================================ */
 (function () {
   if (window.__nyInstallFix) return;
   window.__nyInstallFix = true;
 
+  function build(origin, token) {
+    return 'bash <(curl -fLSs ' + origin + '/agent/install.sh) -t ' + token + ' -u ' + origin;
+  }
+
+  function looksOld(t) {
+    return t.indexOf('agent.js') >= 0 && t.indexOf('install.sh') < 0 && t.indexOf('[Unit]') < 0;
+  }
+
   function rewrite(t) {
-    if (typeof t !== 'string') return t;
-    if (t.indexOf('node agent.js') < 0) return t;          // 只处理旧的裸命令
-    var o = location.origin;
-    var m = t.match(/--server\s+(\S+)/);
-    if (m) o = m[1].replace(/\/+$/, '');
-    var k = t.match(/--token\s+(\S+)/);
+    if (typeof t !== 'string' || !looksOld(t)) return t;
+    var k = t.match(/--token\s+([A-Za-z0-9._-]+)/) || t.match(/-t\s+([A-Za-z0-9._-]+)/);
     if (!k || !k[1]) return t;
-    var iv = t.match(/--interval\s+(\d+)/);
-    return 'curl -fsSL ' + o + '/agent/install.sh | bash -s -- --server ' + o +
-      ' --token ' + k[1] + ' --interval ' + (iv ? iv[1] : '2');
+    var o = location.origin;
+    var m = t.match(/--server\s+(\S+)/) || t.match(/-u\s+(https?:\/\/\S+)/);
+    if (m) o = m[1].replace(/\/+$/, '');
+    return build(o, k[1]);
   }
 
   function wrap() {
@@ -39,4 +44,27 @@
     var n = 0;
     var iv = setInterval(function () { if (wrap() || ++n > 60) clearInterval(iv); }, 40);
   }
+
+  /* ---- 页面上显示的旧命令一起换成新命令 ---- */
+  function patchNodes() {
+    var els = document.querySelectorAll('textarea, pre, code');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var v = el.tagName === 'TEXTAREA' ? el.value : el.textContent;
+      if (!v || !looksOld(v)) continue;
+      var nv = rewrite(v);
+      if (nv === v) continue;
+      if (el.tagName === 'TEXTAREA') { el.value = nv; el.defaultValue = nv; } else { el.textContent = nv; }
+    }
+  }
+  var timer = null;
+  function schedule() {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(function () { timer = null; patchNodes(); }, 120);
+  }
+  if (document.readyState !== 'loading') schedule();
+  document.addEventListener('DOMContentLoaded', schedule);
+  try {
+    new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) {}
 })();
