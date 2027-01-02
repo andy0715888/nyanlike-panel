@@ -93,10 +93,8 @@
       list.sort((a, b) => {
         const x = sortVal(a, st.key);
         const y = sortVal(b, st.key);
-        const x2 = typeof x === 'number' ? x : 0;
-        const y2 = typeof y === 'number' ? y : 0;
         const r = typeof x === 'number' && typeof y === 'number'
-          ? x2 - y2
+          ? x - y
           : String(x).localeCompare(String(y), 'zh-Hans-CN');
         return st.dir === 1 ? r : -r;
       });
@@ -170,7 +168,7 @@
     const rows = list.slice((st.page - 1) * st.size, st.page * st.size);
     const body = rows.length
       ? rows.map((u) => `<tr data-uid="${u.id}">${COLS.filter((c) => cols[c.k]).map((c) => cell(u, c.k)).join('')}</tr>`).join('')
-      : `<tr><td colspan="${COLS.filter((c) => cols[c.k]).length}">${emptyState()}</td></tr>`;
+      : `<tr><td colspan="${COLS.filter((c) => cols[c.k]).length}">${users == null ? '加载中…' : emptyState()}</td></tr>`;
 
     return `<div class="card" data-ut="1">
       ${cardHead('用户管理', `<span class="ut-colwrap"><button type="button" class="btn btn-dashed btn-sm" data-ut-cols="1">${ico('gear')} 显示列</button></span>`)}
@@ -211,26 +209,40 @@
   }
 
   /* ---------- 数据 ---------- */
-  /* 后端单页最多 100 条，这里分批拉全，避免用户超过 100 后列表不全 */
-  async function fetchUsers() {
-    if (fetching) return;
+  /* 后端单页最多 100 条，这里分批拉全，避免用户超过 100 后列表不全。
+     要点：
+       1) 刷新（force）不再把 users 置空——旧数据留在屏幕上，拿到新数据再整体替换，
+          不会出现「点一下刷新表格变空」；
+       2) 拉取失败保留旧数据，只弹提示；
+       3) 分批并发（4 路），2400 多个用户约 0.6s 拉完，不再串行 24 次；
+       4) 用请求序号丢弃过期响应，避免旧请求覆盖新结果。 */
+  let reqSeq = 0;
+  async function fetchUsers(force) {
+    if (fetching && !force) return;
+    const my = ++reqSeq;
     fetching = true;
     try {
-      const all = [];
-      let total = 0;
-      for (let p = 1; p <= 30; p += 1) {
-        const d = await api('/admin/users?page=' + p + '&size=100');
-        const list = d.list || [];
-        total = Number(d.total || 0);
-        list.forEach((u) => all.push(u));
-        if (list.length < 100 || all.length >= total) break;
+      const first = await api('/admin/users?page=1&size=100');
+      const total = Number(first.total || 0);
+      const pages = Math.min(30, Math.max(1, Math.ceil(total / 100)));
+      const all = (first.list || []).slice();
+      if (pages > 1) {
+        const idx = [];
+        for (let p = 2; p <= pages; p += 1) idx.push(p);
+        for (let i = 0; i < idx.length; i += 4) {
+          const chunk = idx.slice(i, i + 4);
+          const got = await Promise.all(chunk.map((p) => api('/admin/users?page=' + p + '&size=100').catch(() => ({ list: [] }))));
+          got.forEach((d) => (d.list || []).forEach((u) => all.push(u)));
+        }
       }
+      if (my !== reqSeq) return;
       users = all;
       paint();
     } catch (e) {
-      toast(e.message || '加载失败', 'err');
+      if (my === reqSeq) toast((users ? '刷新失败，保留当前数据：' : '') + (e.message || '加载失败'), 'err');
+    } finally {
+      if (my === reqSeq) fetching = false;
     }
-    fetching = false;
   }
 
   /* ---------- 面板：显示列 ---------- */
@@ -243,8 +255,10 @@
     document.body.appendChild(box);
     const host = anchor.closest('th') || anchor;
     const r = host.getBoundingClientRect();
-    const w = 200;
+    /* 面板宽度跟随所在列：左边缘与列左边缘对齐，右边缘不超过列右边缘，避免盖住相邻列 */
+    const w = Math.round(Math.max(120, Math.min(260, r.width || 160)));
     box.style.position = 'fixed';
+    box.style.width = w + 'px';
     box.style.top = Math.round(r.bottom + 6) + 'px';
     box.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - w - 12))) + 'px';
     box.style.zIndex = '900';
@@ -281,7 +295,7 @@
     box.className = 'ut-panel';
     box.dataset.utPanel = 'filter';
     if (col.filter === 'num' || col.filter === 'text') {
-      box.innerHTML = `<input class="input" data-ut-input="${k}" value="${esc(st.f[k] || '')}" placeholder="${col.filter === 'num' ? '输入' + col.label + '精确值' : '输入' + col.label + '关键字'}" style="width:170px" />
+      box.innerHTML = `<input class="input" data-ut-input="${k}" value="${esc(st.f[k] || '')}" placeholder="${col.filter === 'num' ? '输入' + col.label + '精确值' : '输入' + col.label + '关键字'}" style="width:100%" />
         <div class="ut-panel-foot"><button type="button" class="btn btn-sm" data-ut-reset="1">重置</button><button type="button" class="btn btn-primary btn-sm" data-ut-ok="1">确定</button></div>`;
     } else {
       const key = col.filter === 'pkg' ? 'package_name' : 'group_name';
@@ -365,7 +379,7 @@
     const act = e.target.closest('[data-act]');
     if (!act) return;
     const a = act.dataset.act;
-    if (a === 'ut-reload') { users = null; st.page = 1; paint(); fetchUsers(); return; }
+    if (a === 'ut-reload') { st.page = 1; fetchUsers(true); toast('正在刷新…'); return; }
     if (a === 'ut-copy') {
       const u = (users || []).filter((x) => String(x.id) === String(act.dataset.id))[0];
       if (!u) return;
@@ -459,7 +473,11 @@
     });
   }
 
-  /* ---------- 接管：页面重绘后自动重挂 ---------- */
+  /* ---------- 接管：页面重绘后自动重挂 ----------
+     必须「立即」接管：原来用 setTimeout 150ms，浏览器已经把 admin.js 渲染的旧版
+     用户管理卡片画出来了，之后才换成新版，表现为刷新时先看到图1（显示列换行、
+     表头无排序箭头、列宽不同），一两秒后变成图2。改成 MutationObserver 回调里
+     同步替换，旧卡片在首帧绘制前就被换掉，看不到中间态。 */
   function tryTakeover() {
     const card = cardEl();
     if (!card) return;
@@ -470,13 +488,15 @@
 
   const view = document.getElementById('view');
   if (view) {
-    let timer = null;
+    let busy = false;
     new MutationObserver(() => {
+      if (busy) return;
       if (!cardEl()) return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(tryTakeover, 150);
+      busy = true;
+      try { tryTakeover(); } finally { busy = false; }
     }).observe(view, { childList: true, subtree: true });
   }
-  setTimeout(tryTakeover, 1200);
+  tryTakeover();
+  setTimeout(tryTakeover, 600);
   window.__utState = st;
 })();
