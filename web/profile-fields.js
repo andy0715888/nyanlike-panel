@@ -1,9 +1,6 @@
 /* profile-fields.js —— 个人中心「用户信息」按参考站 12 行对齐
    参考站顺序：用户名 / 用户类型 / 用户组 / 套餐 / 套餐失效 / 续费价格 /
-               流量 / 最大规则数 / IP 限制 / 钱包余额 / Telegram 关联 / 推送信息
-   我方渲染器有两套行结构（.set-row 与 .ny-info-row），这里都兼容；
-   多出来的「账号限速 / 邀请码 / 注册时间」参考站没有，删掉；
-   缺的「续费价格 / IP 限制 / Telegram 关联 / 推送信息」补上占位行。 */
+               流量 / 最大规则数 / IP 限制 / 钱包余额 / Telegram 关联 / 推送信息 */
 (function () {
   'use strict';
   var ORDER = ['用户名', '用户类型', '用户组', '套餐', '套餐失效', '续费价格', '流量',
@@ -40,7 +37,7 @@
     var b = function (t) {
       return '<button class="btn" data-act="todo" style="height:28px;padding:0 10px;font-size:13px">' + t + '</button>';
     };
-    if (name === '续费价格') return '— 元 ' + b('立即续费');
+    if (name === '续费价格') return '0.00 元 ' + b('立即续费');
     if (name === 'IP 限制') return '不限';
     if (name === 'Telegram 关联') return '未关联 ' + b('关联');
     if (name === '推送信息') return b('设置');
