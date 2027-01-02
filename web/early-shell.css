@@ -1,0 +1,49 @@
+/* early-shell.css —— 首屏框架「一次到位」样式
+   目的：把原先由 body 末尾脚本（nyaa-type2.js / side-menu-nyaa.js / icon-14.js）
+   注入的最终规格提前到 <head>，刷新时不会先按样式表默认值画一遍再变，
+   表现为菜单文字颜色由浅到深、菜单项位置整体位移的抖动消失。
+   这里的每条值都与那几个脚本的最终值逐字一致，脚本再注入也不会产生差异。 */
+
+/* 字体族：参考站优先 "Noto Sans SC" */
+body{font-family:"Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+
+/* 顶栏站点名：参考站 h2 21px / 700 */
+#topbar h1{font-size:21px;font-weight:700;letter-spacing:0}
+
+/* 左侧菜单文字：参考站 rgba(0,0,0,.88) / 14px / 400 */
+html:not(.dark) #menu .menu-item{color:rgba(0,0,0,.88);font-size:14px;font-weight:400}
+
+/* 侧栏图标 14×14，顶栏菜单按钮 18px，隐藏自创 .rail */
+#menu svg{width:14px !important;height:14px !important;}
+#topbar .menu-icon{font-size:18px;}
+.rail{display:none !important;}
+
+/* 侧栏三层缩进：一级 padding-left 24、分组标题 24、组内子项 48 */
+#drawer #menu .menu-item{margin:4px !important;padding:0 16px 0 24px !important;}
+#drawer #menu .menu-group ~ .menu-item{padding-left:48px !important;}
+#drawer #menu .menu-item.ny-in-group{padding-left:48px !important;}
+#drawer #menu .menu-group{margin:4px !important;padding:0 12px 0 24px !important;}
+
+/* 卡片头：参考站 .ant-card-head 高 56px / padding 0 24px / 下边框 #f0f0f0 */
+#view .card-h{
+  min-height:56px;
+  padding:0 24px;
+  margin:0 -24px 24px;
+  border-bottom:1px solid #f0f0f0;
+  align-items:center;
+  box-sizing:border-box;
+}
+html.dark #view .card-h{border-bottom-color:rgba(255,255,255,.12)}
+
+/* 卡片标题：参考站 16px / 600 */
+#view .card-h h2{font-size:16px!important;font-weight:600!important;color:rgba(0,0,0,.88)}
+html.dark #view .card-h h2{color:rgba(255,255,255,.88)}
+
+/* 工具栏按钮内边距：参考站 .ant-btn 4px 15px */
+#view .card-toolbar .btn{padding:4px 15px}
+
+/* 表头：参考站 14px / 600 */
+#view table.tb thead th{font-size:14px;font-weight:600;color:rgba(0,0,0,.88)}
+
+/* 单元格：参考站 14px / 400 / 行高 22px */
+#view table.tb tbody td{font-size:14px;font-weight:400;line-height:22px}
